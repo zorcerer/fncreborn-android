@@ -119,9 +119,10 @@ Without it the APK is left unsigned (`dist/FNCReborn-android-release.apk`).
    (the format other Android emulators use).
 4. Tap **Start game**.
 
-A controller works best. Without one, on-screen touch controls appear: two
-sticks (the right one throws punches), A B X Y, a d-pad, the shoulder buttons
-and triggers, Back and Start.
+A controller works best. Without one, on-screen touch controls appear. The
+movement stick and the punch stick appear where your thumbs land in the lower
+left and lower right. Lean / Body, Push, Power and Block sit along the top edge
+for your index fingers. **Hide** at the top hides them.
 
 Saves, settings and the log (`FNCReborn.log`) are in the `FNCReborn` folder.
 
