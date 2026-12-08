@@ -119,8 +119,12 @@ Without it the APK is left unsigned (`dist/FNCReborn-android-release.apk`).
    (the format other Android emulators use).
 4. Tap **Start game**.
 
-A controller is needed; the game has no touch controls. Saves, settings and
-the log (`FNCReborn.log`) are in the `FNCReborn` folder.
+A controller works best. Without one, on-screen touch controls appear. The
+movement stick and the punch stick appear where your thumbs land in the lower
+left and lower right. Lean / Body, Push, Power and Block sit along the top edge
+for your index fingers. **Hide** at the top hides them.
+
+Saves, settings and the log (`FNCReborn.log`) are in the `FNCReborn` folder.
 
 Uninstalling the app removes the game files with it; select your disc image
 again after reinstalling. Versions up to 0.1.1 put the game files in
@@ -138,6 +142,7 @@ The launcher sets the most useful ones. All of them are also in
 | Rendering resolution | 1280 x 720 or 2560 x 1440 |
 | Upscaling | FSR 1, CAS or bilinear |
 | Texture readback | Careful (default), fast or full. Fast can make fighters and the ring ropes disappear for a moment; off breaks clothing and skin |
+| Touch controls | Auto (shown when no controller is connected, hidden once one is used), on or off |
 | Controls | Remap buttons, or switch to a Nintendo layout (A/B and X/Y swapped) |
 | Frame rate counter | Shows the frame rate above the game |
 | Audio buffer | Larger values fix crackling sound and add delay |

@@ -75,6 +75,7 @@ public class LauncherActivity extends Activity {
     private Ui.Row readbackButton;
     private Ui.Row profileButton;
     private Ui.Row fpsButton;
+    private Ui.Row touchButton;
     private Ui.Row audioDumpButton;
     private Ui.Row audioBufferButton;
     private Ui.Row audioDriverButton;
@@ -137,6 +138,13 @@ public class LauncherActivity extends Activity {
         audioBufferButton = Ui.row(this, column, "Audio buffer", v -> cycleAudioBuffer());
 
         Ui.section(this, column, "Controls");
+        touchButton = Ui.row(this, column, "Touch controls", v -> {
+            String mode = GameActivity.touchControls(this);
+            GameActivity.setTouchControls(this, mode.equals(GameActivity.TOUCH_AUTO)
+                    ? GameActivity.TOUCH_ON : mode.equals(GameActivity.TOUCH_ON)
+                    ? GameActivity.TOUCH_OFF : GameActivity.TOUCH_AUTO);
+            refresh();
+        });
         Ui.button(this, column, "Remap buttons", false,
                 v -> startActivity(new Intent(this, ControlsActivity.class)));
 
@@ -229,6 +237,12 @@ public class LauncherActivity extends Activity {
                 : queued == 2 ? "Default" : "Smoothest, most input lag");
         readbackButton.set(READBACK_LABELS[readback()], READBACK_NOTES[readback()]);
         fpsButton.set(GameActivity.showFps(this) ? "On" : "Off");
+        String touch = GameActivity.touchControls(this);
+        touchButton.set(touch.equals(GameActivity.TOUCH_AUTO) ? "Auto"
+                        : touch.equals(GameActivity.TOUCH_ON) ? "On" : "Off",
+                touch.equals(GameActivity.TOUCH_AUTO)
+                        ? "Shown when no controller is connected; hidden once one is used"
+                        : touch.equals(GameActivity.TOUCH_ON) ? "Always shown" : null);
         audioDriverButton.set(GameActivity.audioDriver(this).isEmpty() ? "AAudio" : "OpenSL ES",
                 GameActivity.audioDriver(this).isEmpty() ? "Default" : null);
         int audioBuffer = GameSettings.get(this, GameSettings.AUDIO_BUFFER, AUDIO_BUFFERS[0]);
@@ -242,7 +256,7 @@ public class LauncherActivity extends Activity {
         profileButton.set(GameSettings.getFlag(this, GameSettings.PROFILE, false) ? "On" : "Off",
                 "Writes timings to FNCReborn.log");
         for (View row : new View[] {frameRateButton, resolutionButton, upscalerButton,
-                queuedFramesButton, readbackButton, fpsButton, audioDriverButton,
+                queuedFramesButton, readbackButton, fpsButton, touchButton, audioDriverButton,
                 audioBufferButton, turnipButton, audioDumpButton, profileButton}) {
             row.setEnabled(!installing);
         }
