@@ -74,6 +74,17 @@ public class GameActivity extends SDLActivity {
                 .putString("touch_controls", mode).apply();
     }
 
+    /** Whether a press on the touch controls gives a short vibration. */
+    static boolean touchVibration(Context context) {
+        return context.getSharedPreferences("ui", Context.MODE_PRIVATE)
+                .getBoolean("touch_vibration", true);
+    }
+
+    static void setTouchVibration(Context context, boolean on) {
+        context.getSharedPreferences("ui", Context.MODE_PRIVATE).edit()
+                .putBoolean("touch_vibration", on).apply();
+    }
+
     /** Whether a physical controller (built in or connected) is present. */
     static boolean controllerConnected() {
         for (int id : InputDevice.getDeviceIds()) {
@@ -131,7 +142,7 @@ public class GameActivity extends SDLActivity {
     }
 
     private void addTouchControls() {
-        touchControls = new TouchControls(this, (buttons, leftX, leftY, rightX, rightY,
+        touchControls = new TouchControls(this, touchVibration(this), (buttons, leftX, leftY, rightX, rightY,
                 leftTrigger, rightTrigger) -> {
             try {
                 nativeTouchPadSet(buttons, leftX, leftY, rightX, rightY, leftTrigger,
