@@ -76,6 +76,7 @@ public class LauncherActivity extends Activity {
     private Ui.Row profileButton;
     private Ui.Row fpsButton;
     private Ui.Row touchButton;
+    private Ui.Row touchVibrationButton;
     private Ui.Row audioDumpButton;
     private Ui.Row audioBufferButton;
     private Ui.Row audioDriverButton;
@@ -143,6 +144,10 @@ public class LauncherActivity extends Activity {
             GameActivity.setTouchControls(this, mode.equals(GameActivity.TOUCH_AUTO)
                     ? GameActivity.TOUCH_ON : mode.equals(GameActivity.TOUCH_ON)
                     ? GameActivity.TOUCH_OFF : GameActivity.TOUCH_AUTO);
+            refresh();
+        });
+        touchVibrationButton = Ui.row(this, column, "Touch vibration", v -> {
+            GameActivity.setTouchVibration(this, !GameActivity.touchVibration(this));
             refresh();
         });
         Ui.button(this, column, "Remap buttons", false,
@@ -237,6 +242,8 @@ public class LauncherActivity extends Activity {
                 : queued == 2 ? "Default" : "Smoothest, most input lag");
         readbackButton.set(READBACK_LABELS[readback()], READBACK_NOTES[readback()]);
         fpsButton.set(GameActivity.showFps(this) ? "On" : "Off");
+        touchVibrationButton.set(GameActivity.touchVibration(this) ? "On" : "Off",
+                "A short buzz when you press a touch button");
         String touch = GameActivity.touchControls(this);
         touchButton.set(touch.equals(GameActivity.TOUCH_AUTO) ? "Auto"
                         : touch.equals(GameActivity.TOUCH_ON) ? "On" : "Off",
@@ -256,7 +263,8 @@ public class LauncherActivity extends Activity {
         profileButton.set(GameSettings.getFlag(this, GameSettings.PROFILE, false) ? "On" : "Off",
                 "Writes timings to FNCReborn.log");
         for (View row : new View[] {frameRateButton, resolutionButton, upscalerButton,
-                queuedFramesButton, readbackButton, fpsButton, touchButton, audioDriverButton,
+                queuedFramesButton, readbackButton, fpsButton, touchButton,
+                touchVibrationButton, audioDriverButton,
                 audioBufferButton, turnipButton, audioDumpButton, profileButton}) {
             row.setEnabled(!installing);
         }
