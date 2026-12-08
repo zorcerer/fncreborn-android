@@ -10,6 +10,10 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -20,14 +24,26 @@ import java.io.File;
 /** Runs the game: SDL's activity with this port's native libraries. */
 public class GameActivity extends SDLActivity {
     private static final long FPS_INTERVAL_MS = 500;
+    private static final long TOUCH_ATTACH_RETRY_MS = 250;
 
     /** Frames the game has presented so far, or -1 before its renderer is up (libmain.so). */
     private static native long nativeSwapCount();
+
+    /** Connects the touch controls' virtual pad; false until the game's input is up. */
+    private static native boolean nativeTouchPadAttach();
+
+    /** Sets the virtual pad: buttons in SDL_GamepadButton order, sticks -1 to 1. */
+    private static native void nativeTouchPadSet(int buttons, float leftX, float leftY,
+            float rightX, float rightY, float leftTrigger, float rightTrigger);
+
+    /** Touch controls setting: shown when no controller is connected, always, or never. */
+    static final String TOUCH_AUTO = "auto", TOUCH_ON = "on", TOUCH_OFF = "off";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView fpsView;
     private long fpsLastCount = -1;
     private long fpsLastTime;
+    private TouchControls touchControls;
 
     static boolean showFps(Context context) {
         return context.getSharedPreferences("ui", Context.MODE_PRIVATE).getBoolean("show_fps", false);
@@ -46,6 +62,29 @@ public class GameActivity extends SDLActivity {
     static void setAudioDriver(Context context, String driver) {
         context.getSharedPreferences("ui", Context.MODE_PRIVATE).edit()
                 .putString("audio_driver", driver).apply();
+    }
+
+    static String touchControls(Context context) {
+        return context.getSharedPreferences("ui", Context.MODE_PRIVATE)
+                .getString("touch_controls", TOUCH_AUTO);
+    }
+
+    static void setTouchControls(Context context, String mode) {
+        context.getSharedPreferences("ui", Context.MODE_PRIVATE).edit()
+                .putString("touch_controls", mode).apply();
+    }
+
+    /** Whether a physical controller (built in or connected) is present. */
+    static boolean controllerConnected() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device != null && !device.isVirtual()
+                    && (device.getSources() & InputDevice.SOURCE_GAMEPAD)
+                            == InputDevice.SOURCE_GAMEPAD) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -82,9 +121,75 @@ public class GameActivity extends SDLActivity {
             Log.e("FNCReborn", "Could not pass settings to the game", e);
         }
         super.onCreate(savedInstanceState);
+        String touch = touchControls(this);
+        if (touch.equals(TOUCH_ON) || (touch.equals(TOUCH_AUTO) && !controllerConnected())) {
+            addTouchControls();
+        }
         if (showFps(this)) {
             addFpsView();
         }
+    }
+
+    private void addTouchControls() {
+        touchControls = new TouchControls(this, (buttons, leftX, leftY, rightX, rightY,
+                leftTrigger, rightTrigger) -> {
+            try {
+                nativeTouchPadSet(buttons, leftX, leftY, rightX, rightY, leftTrigger,
+                        rightTrigger);
+            } catch (UnsatisfiedLinkError e) {
+                // The game library is not loaded yet.
+            }
+        });
+        addContentView(touchControls, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        handler.post(this::attachTouchPad);
+    }
+
+    // The virtual pad can only be connected once the game has started SDL's
+    // gamepad support, a moment after the activity is up.
+    private void attachTouchPad() {
+        if (touchControls == null) {
+            return;
+        }
+        boolean attached;
+        try {
+            attached = nativeTouchPadAttach();
+        } catch (UnsatisfiedLinkError e) {
+            attached = false;
+        }
+        if (!attached) {
+            handler.postDelayed(this::attachTouchPad, TOUCH_ATTACH_RETRY_MS);
+        }
+    }
+
+    // In Auto mode the overlay steps aside once a controller is used. The pad
+    // stays connected and idle, so the game does not see a disconnect.
+    private void hideTouchControlsForController(InputDevice device) {
+        if (touchControls == null || touchControls.getVisibility() != View.VISIBLE
+                || device == null || device.isVirtual()
+                || (device.getSources() & InputDevice.SOURCE_GAMEPAD)
+                        != InputDevice.SOURCE_GAMEPAD
+                || !touchControls(this).equals(TOUCH_AUTO)) {
+            return;
+        }
+        touchControls.setVisibility(View.GONE);
+        try {
+            nativeTouchPadSet(0, 0, 0, 0, 0, 0, 0);
+        } catch (UnsatisfiedLinkError e) {
+            // Nothing to release.
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        hideTouchControlsForController(event.getDevice());
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        hideTouchControlsForController(event.getDevice());
+        return super.dispatchGenericMotionEvent(event);
     }
 
     // A view of the app's window above the game's surface: the system puts it
@@ -126,6 +231,7 @@ public class GameActivity extends SDLActivity {
     @Override
     protected void onDestroy() {
         fpsView = null;
+        touchControls = null;
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }

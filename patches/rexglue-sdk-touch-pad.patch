@@ -1,0 +1,43 @@
+--- a/include/rex/input/sdl/sdl_input_driver.h
++++ b/include/rex/input/sdl/sdl_input_driver.h
+@@ -65,6 +65,10 @@
+     bool state_changed;
+     bool is_active;
+     DeviceId id;
++    // An SDL virtual joystick, such as an app's on-screen touch controls: it
++    // joins guest user 0 like a keyboard instead of taking a pad's slot, and
++    // pad_button_map leaves its labelled buttons alone.
++    bool is_virtual;
+     // Per pad rather than per guest user, so it survives reassignment.
+     KeystrokeState keystroke;
+   };
+--- a/src/input/sdl/sdl_input_driver.cpp
++++ b/src/input/sdl/sdl_input_driver.cpp
+@@ -271,7 +271,7 @@
+     SDL_GUIDToString(SDL_GetJoystickGUID(SDL_GetGamepadJoystick(controller.sdl)), guid_text,
+                      static_cast<int>(sizeof(guid_text)));
+     info.guid = guid_text;
+-    info.synthetic = false;
++    info.synthetic = controller.is_virtual;
+     out.push_back(info);
+   }
+ }
+@@ -326,7 +326,9 @@
+     controller->state_changed = false;
+   }
+   std::memcpy(out_state, &controller->state, sizeof(*out_state));
+-  ApplyPadButtonMap(out_state->gamepad);
++  if (!controller->is_virtual) {
++    ApplyPadButtonMap(out_state->gamepad);
++  }
+   if (!is_active) {
+     // Simulate an "untouched" controller. When we become active again the
+     // pressed buttons aren't lost and will be visible again.
+@@ -577,6 +579,7 @@
+   state.sdl = controller;
+   state.id = AllocateDeviceId();
+   state.state_changed = true;  // XInput starts with packet_number = 1
++  state.is_virtual = SDL_IsJoystickVirtual(SDL_GetJoystickID(SDL_GetGamepadJoystick(controller)));
+   UpdateXCapabilities(state);
+   controllers_.push_back(state);
+ 
