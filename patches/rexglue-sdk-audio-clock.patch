@@ -1,0 +1,127 @@
+# Keeps the game's audio clock in real time on Android when the audio device
+# stalls. Applied after rexglue-sdk-audio-pacing.patch by scripts/build-android.sh.
+# The pacer only hands a frame back to the game after the device has played
+# one, so a stall in the device's callbacks (stream restart, focus loss) stopped
+# the game's audio clock while the fight went on; every sound after it played
+# late by the length of the stall. During a stall of more than 100 ms the pacer
+# now keeps releasing frames in real time, and the queue drops its oldest
+# frames instead of growing (audio_realtime_clock). The audio stats line also
+# reports how far the audio clock is behind real time and what SDL still holds.
+--- a/include/rex/audio/sdl/sdl_audio_driver.h
++++ b/include/rex/audio/sdl/sdl_audio_driver.h
+@@ -45,6 +45,13 @@
+   std::atomic<bool> pacer_running_{false};
+   // Frames the device has played that the game may render again.
+   std::atomic<uint32_t> pacer_pending_{0};
++  // audio_realtime_clock: when the device last played a frame, frames handed
++  // to the game since the pacer started, and what the pacer did about stalls.
++  std::atomic<uint64_t> last_played_ns_{0};
++  std::atomic<uint64_t> released_total_{0};
++  uint64_t pacer_start_ns_ = 0;
++  std::atomic<uint32_t> stall_releases_{0};
++  std::atomic<uint32_t> dropped_frames_{0};
+ 
+   SDL_AudioStream* sdl_stream_ = nullptr;
+   bool sdl_initialized_ = false;
+--- a/src/audio/sdl/sdl_audio_driver.cpp
++++ b/src/audio/sdl/sdl_audio_driver.cpp
+@@ -95,6 +95,18 @@
+                     "Let the game render audio frames at their real-time rate (one per 5.33 ms) "
+                     "instead of in bursts the size of the device buffer");
+ 
++// The game's sound is timed by the frames it is allowed to render. When the
++// device stops asking for audio (the stream restarts, the window loses focus),
++// no frames are handed back, the game's audio clock stops while the fight goes
++// on, and every sound after that plays late by the length of the stall. With
++// this on, the pacer keeps handing frames to the game in real time during a
++// stall, and the queue drops its oldest frames instead of growing, so the
++// sound can never fall more than the queue behind.
++REXCVAR_DEFINE_BOOL(audio_realtime_clock, kDefaultAudioPaced, "Audio",
++                    "Keep the game's audio clock running in real time when the device stalls, "
++                    "and drop the oldest queued frames instead of falling behind");
++REXCVAR_DECLARE(int32_t, audio_maxqframes);
++
+ namespace rex::audio::sdl {
+ 
+ namespace {
+@@ -291,6 +303,7 @@
+ 
+   if (REXCVAR_GET(audio_paced)) {
+     pacer_running_ = true;
++    pacer_start_ns_ = NowNs();
+     pacer_ = std::thread([this] { PacerMain(); });
+   }
+   REXAPU_INFO("audio frames paced to real time: {}", REXCVAR_GET(audio_paced));
+@@ -322,6 +335,14 @@
+ 
+   {
+     std::unique_lock<std::mutex> guard(frames_mutex_);
++    if (pacer_running_.load(std::memory_order_relaxed) && REXCVAR_GET(audio_realtime_clock)) {
++      const size_t cap = size_t(std::max(4, REXCVAR_GET(audio_maxqframes)));
++      while (frames_queued_.size() >= cap) {
++        frames_unused_.push(frames_queued_.front());
++        frames_queued_.pop();
++        dropped_frames_.fetch_add(1, std::memory_order_relaxed);
++      }
++    }
+     frames_queued_.push(output_frame);
+     PROFILE_BUFFER_QUEUE_DEPTH(static_cast<int64_t>(frames_queued_.size()));
+   }
+@@ -343,6 +364,14 @@
+     }
+     uint32_t pending = pacer_pending_.load(std::memory_order_relaxed);
+     if (!pending) {
++      // Device stalled for more than 100 ms: keep the game's audio clock
++      // running in real time; SubmitFrame drops what the queue cannot hold.
++      const uint64_t played = last_played_ns_.load(std::memory_order_relaxed);
++      if (played && REXCVAR_GET(audio_realtime_clock) && NowNs() - played > 100000000ull) {
++        semaphore_->Release(1, nullptr);
++        released_total_.fetch_add(1, std::memory_order_relaxed);
++        stall_releases_.fetch_add(1, std::memory_order_relaxed);
++      }
+       continue;
+     }
+     // A device clock slightly faster than this one leaves frames pending; hand
+@@ -350,6 +379,7 @@
+     const uint32_t release = pending > 16 ? 2 : 1;
+     pacer_pending_.fetch_sub(release, std::memory_order_relaxed);
+     semaphore_->Release(release, nullptr);
++    released_total_.fetch_add(release, std::memory_order_relaxed);
+   }
+ }
+ 
+@@ -458,6 +488,7 @@
+       }
+       driver->frames_unused_.push(buffer);
+       ++g_stats.frames;
++      driver->last_played_ns_.store(NowNs(), std::memory_order_relaxed);
+ 
+       if (driver->pacer_running_.load(std::memory_order_relaxed)) {
+         driver->pacer_pending_.fetch_add(1, std::memory_order_relaxed);
+@@ -482,6 +513,26 @@
+           double(g_stats.frames) / seconds, double(frame_frequency_) / double(channel_samples_),
+           g_stats.silence, g_stats.queue_min == SIZE_MAX ? 0 : g_stats.queue_min,
+           g_stats.queue_max);
++      if (driver->pacer_running_.load(std::memory_order_relaxed)) {
++        // How far the game's audio clock is behind real time since the pacer
++        // started (it starts a queue's worth ahead, so a steady small negative
++        // number is normal), and how much SDL itself still holds.
++        const double expected = double(now_ns - driver->pacer_start_ns_) / 1e9 *
++                                double(frame_frequency_) / double(channel_samples_);
++        const double behind_ms = (expected - double(driver->released_total_.load())) *
++                                 1000.0 * channel_samples_ / frame_frequency_;
++        const int queued_bytes = SDL_GetAudioStreamQueued(stream);
++        const double sdl_ms = queued_bytes > 0
++                                  ? double(queued_bytes) /
++                                        (sizeof(float) * driver->sdl_device_channels_) * 1000.0 /
++                                        frame_frequency_
++                                  : 0.0;
++        REXAPU_INFO(
++            "audio clock: {:.0f} ms behind real time, SDL holds {:.0f} ms, {} stall releases, "
++            "{} frames dropped",
++            behind_ms, sdl_ms, driver->stall_releases_.exchange(0),
++            driver->dropped_frames_.exchange(0));
++      }
+       g_stats = AudioStats{};
+       g_stats.window_start_ns = now_ns;
+       g_stats.last_callback_ns = now_ns;
