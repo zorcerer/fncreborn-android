@@ -75,6 +75,7 @@ public class LauncherActivity extends Activity {
     private Ui.Row readbackButton;
     private Ui.Row profileButton;
     private Ui.Row fpsButton;
+    private Ui.Row hintsButton;
     private Ui.Row touchButton;
     private Ui.Row touchVibrationButton;
     private Ui.Row audioDumpButton;
@@ -127,6 +128,10 @@ public class LauncherActivity extends Activity {
         readbackButton = Ui.row(this, column, "Texture readback", v -> cycleReadback());
         fpsButton = Ui.row(this, column, "Frame rate counter", v -> {
             GameActivity.setShowFps(this, !GameActivity.showFps(this));
+            refresh();
+        });
+        hintsButton = Ui.row(this, column, "Performance hints", v -> {
+            PerformanceHints.setEnabled(this, !PerformanceHints.enabled(this));
             refresh();
         });
 
@@ -244,6 +249,8 @@ public class LauncherActivity extends Activity {
         fpsButton.set(GameActivity.showFps(this) ? "On" : "Off");
         touchVibrationButton.set(GameActivity.touchVibration(this) ? "On" : "Off",
                 "A short buzz when you press a touch button");
+        hintsButton.set(PerformanceHints.enabled(this) ? "On" : "Off",
+                "Asks Android for higher clocks when frames run late");
         String touch = GameActivity.touchControls(this);
         touchButton.set(touch.equals(GameActivity.TOUCH_AUTO) ? "Auto"
                         : touch.equals(GameActivity.TOUCH_ON) ? "On" : "Off",
@@ -263,7 +270,7 @@ public class LauncherActivity extends Activity {
         profileButton.set(GameSettings.getFlag(this, GameSettings.PROFILE, false) ? "On" : "Off",
                 "Writes timings to FNCReborn.log");
         for (View row : new View[] {frameRateButton, resolutionButton, upscalerButton,
-                queuedFramesButton, readbackButton, fpsButton, touchButton,
+                queuedFramesButton, readbackButton, fpsButton, hintsButton, touchButton,
                 touchVibrationButton, audioDriverButton,
                 audioBufferButton, turnipButton, audioDumpButton, profileButton}) {
             row.setEnabled(!installing);

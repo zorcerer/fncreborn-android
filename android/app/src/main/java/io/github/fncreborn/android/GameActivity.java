@@ -40,6 +40,7 @@ public class GameActivity extends SDLActivity {
     static final String TOUCH_AUTO = "auto", TOUCH_ON = "on", TOUCH_OFF = "off";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private PerformanceHints performanceHints;
     private TextView fpsView;
     private long fpsLastCount = -1;
     private long fpsLastTime;
@@ -124,6 +125,12 @@ public class GameActivity extends SDLActivity {
             } else {
                 Os.setenv("SDL_AUDIO_DRIVER", audio, true);
             }
+            // Mesa drivers (Turnip, PanVK) keep compiled shaders on disk only
+            // when given a folder: Android has no default one for them. The
+            // system drivers ignore these.
+            File shaderCache = new File(getCacheDir(), "mesa_shader_cache");
+            Os.setenv("MESA_SHADER_CACHE_DIR", shaderCache.getAbsolutePath(), true);
+            Os.setenv("MESA_SHADER_CACHE_MAX_SIZE", "512M", true);
             String turnip = GpuDriver.turnipMode(this);
             if (!turnip.isEmpty()) {
                 Os.setenv("TU_DEBUG", turnip, true);
@@ -132,6 +139,10 @@ public class GameActivity extends SDLActivity {
             Log.e("FNCReborn", "Could not pass settings to the game", e);
         }
         super.onCreate(savedInstanceState);
+        if (PerformanceHints.enabled(this)) {
+            performanceHints = PerformanceHints.create(this,
+                    GameSettings.get(this, GameSettings.FRAME_RATE, 30), GameActivity::swapCount);
+        }
         String touch = touchControls(this);
         if (touch.equals(TOUCH_ON) || (touch.equals(TOUCH_AUTO) && !controllerConnected())) {
             addTouchControls();
@@ -239,8 +250,37 @@ public class GameActivity extends SDLActivity {
         handler.postDelayed(this::updateFps, FPS_INTERVAL_MS);
     }
 
+    /** nativeSwapCount, or -1 while the game library is not loaded. */
+    private static long swapCount() {
+        try {
+            return nativeSwapCount();
+        } catch (UnsatisfiedLinkError e) {
+            return -1;
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (performanceHints != null) {
+            performanceHints.start();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (performanceHints != null) {
+            performanceHints.stop();
+        }
+        super.onPause();
+    }
+
     @Override
     protected void onDestroy() {
+        if (performanceHints != null) {
+            performanceHints.close();
+            performanceHints = null;
+        }
         fpsView = null;
         touchControls = null;
         handler.removeCallbacksAndMessages(null);
