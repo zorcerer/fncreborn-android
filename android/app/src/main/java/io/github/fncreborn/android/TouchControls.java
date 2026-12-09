@@ -191,6 +191,7 @@ final class TouchControls extends View {
     }
 
     private final Listener listener;
+    private final boolean vibrate;
     private final List<Control> controls = new ArrayList<>();
     private final List<Key> keys = new ArrayList<>();
     private final Dpad dpad = new Dpad();
@@ -206,9 +207,10 @@ final class TouchControls extends View {
     private int sentButtons = -1;
     private float sentMoveX, sentMoveY, sentPunchX, sentPunchY;
 
-    TouchControls(Context context, Listener listener) {
+    TouchControls(Context context, boolean vibrate, Listener listener) {
         super(context);
         this.listener = listener;
+        this.vibrate = vibrate;
         outline.setStyle(Paint.Style.STROKE);
         text.setTextAlign(Paint.Align.CENTER);
         text.setFakeBoldText(true);
@@ -483,7 +485,7 @@ final class TouchControls extends View {
                 control.pointer = pointer;
                 pointers.put(pointer, control);
                 control.press(x, y);
-                if (!(control instanceof Stick)) {
+                if (vibrate && !(control instanceof Stick)) {
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 }
                 return;
