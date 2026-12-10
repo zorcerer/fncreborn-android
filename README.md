@@ -143,8 +143,10 @@ The launcher sets the most useful ones. All of them are also in
 | Upscaling | FSR 1, CAS or bilinear |
 | Texture readback | Careful (default), fast or full. Fast can make fighters and the ring ropes disappear for a moment; off breaks clothing and skin |
 | Touch controls | Auto (shown when no controller is connected, hidden once one is used), on or off |
+| Touch vibration | A short vibration on each touch button press, on (default) or off |
 | Controls | Remap buttons, or switch to a Nintendo layout (A/B and X/Y swapped) |
 | Frame rate counter | Shows the frame rate above the game |
+| Performance hints | On (default): asks Android for higher clocks when frames run late |
 | Audio buffer | Larger values fix crackling sound and add delay |
 
 Frame rates above 30 can be buggy or not work at all. Keep the limit at 30
