@@ -46,6 +46,9 @@ Tested on a Retroid Pocket 6. Gameplay runs fine.
   and unzip. About 20 GB of free disk space.
 - An ARM64 Android 13 (or newer) device with Vulkan. An Adreno GPU with a
   Mesa Turnip driver is what the port is tested with.
+- Mali GPUs: the system driver may not start the game; a PanVK driver
+  installed with **Install GPU driver (.zip)** usually does. Performance is
+  low on some Mali chips, as the port is tuned on Adreno.
 
 ### Checking your disc
 

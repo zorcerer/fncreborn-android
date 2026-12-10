@@ -159,6 +159,17 @@ public class LauncherActivity extends Activity {
                 v -> startActivity(new Intent(this, ControlsActivity.class)));
 
         Ui.section(this, column, "GPU driver");
+        if (GpuInfo.isMali(this)) {
+            TextView maliNote = Ui.text(this, "Mali GPU: the system driver may not start the "
+                    + "game. If it doesn't, install a PanVK driver with Install GPU driver "
+                    + "(.zip). Performance is low on some Mali chips; the port is tuned on "
+                    + "Adreno.", 14, Ui.MUTED);
+            maliNote.setLineSpacing(0, 1.15f);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.bottomMargin = Ui.dp(this, 8);
+            column.addView(maliNote, params);
+        }
         driverButton = Ui.button(this, column, "Install GPU driver (.zip)", false,
                 v -> pickFile(REQUEST_PICK_DRIVER));
         systemDriverButton = Ui.button(this, column, "Use the system GPU driver", false, v -> {
@@ -223,7 +234,12 @@ public class LauncherActivity extends Activity {
                     .append("app's own folder, which file managers cannot open.");
         }
         String driver = GpuDriver.displayName(this);
-        text.append("\n\nGPU driver: ").append(driver != null ? driver : "system driver");
+        String gpu = GpuInfo.name(this);
+        if (!gpu.isEmpty()) {
+            text.append("\n\nGPU: ").append(gpu);
+        }
+        text.append(gpu.isEmpty() ? "\n\n" : "\n").append("GPU driver: ")
+                .append(driver != null ? driver : "system driver");
         if (!message.isEmpty()) {
             text.append("\n\n").append(message);
         }
