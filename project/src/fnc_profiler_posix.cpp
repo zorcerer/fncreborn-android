@@ -278,9 +278,11 @@ std::string Name(uintptr_t pc) {
   return Describe(pc, true);
 }
 
-// Where a thread sleeps: the call chains of the samples taken while it was
-// not running, innermost first.
-void ReportWaits(const std::string& thread_name, const std::vector<Sample>& samples) {
+// The most common call chains of some samples, innermost first: where a
+// thread sleeps (samples taken while it was not running), or where a thread
+// busy in host code spends its time.
+void ReportChains(const std::string& thread_name, const char* what,
+                  const std::vector<Sample>& samples) {
   std::unordered_map<std::string, uint32_t> by_chain;
   for (const Sample& sample : samples) {
     std::string chain = Describe(sample.pc, false);
@@ -300,7 +302,7 @@ void ReportWaits(const std::string& thread_name, const std::vector<Sample>& samp
     std::snprintf(percent, sizeof(percent), "%.0f%% ", 100.0 * order[i].first / samples.size());
     text += std::string(" | ") + percent + order[i].second;
   }
-  REXLOG_INFO("[FNC-PROF] {} waits ({} samples):{}", thread_name, samples.size(), text);
+  REXLOG_INFO("[FNC-PROF] {} {} ({} samples):{}", thread_name, what, samples.size(), text);
 }
 
 void Report(uint32_t tid, const std::vector<Sample>& all_samples, uint64_t idle_ticks) {
@@ -311,7 +313,7 @@ void Report(uint32_t tid, const std::vector<Sample>& all_samples, uint64_t idle_
     (sample.waiting ? waits : samples).push_back(sample);
   }
   if (waits.size() >= 20) {
-    ReportWaits(info.name, waits);
+    ReportChains(info.name, "waits", waits);
   }
   if (samples.size() < 50) {
     return;
@@ -351,6 +353,13 @@ void Report(uint32_t tid, const std::vector<Sample>& all_samples, uint64_t idle_
               idle_ticks, top(by_function, 16, [](const std::string& name) { return name; }));
   REXLOG_INFO("[FNC-PROF] {} hot spots:{}", info.name,
               top(by_address, 14, [](uintptr_t pc) { return Describe(pc, false); }));
+  // A thread busy outside the game's code (the main thread, the GPU
+  // emulation): who calls the hot spots.
+  size_t host = std::count_if(samples.begin(), samples.end(),
+                              [](const Sample& sample) { return !GuestOf(sample.pc); });
+  if (host * 2 > samples.size()) {
+    ReportChains(info.name, "hot chains", samples);
+  }
 }
 
 void Run() {

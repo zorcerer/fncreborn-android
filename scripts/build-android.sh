@@ -43,6 +43,10 @@ if git -C "$SDK_SRC" apply --check "$ROOT/patches/rexglue-sdk-touch-pad.patch" 2
     step "Applying patches/rexglue-sdk-touch-pad.patch"
     git -C "$SDK_SRC" apply "$ROOT/patches/rexglue-sdk-touch-pad.patch"
 fi
+if git -C "$SDK_SRC" apply --check "$ROOT/patches/rexglue-sdk-optional-vertex-stores.patch" 2>/dev/null; then
+    step "Applying patches/rexglue-sdk-optional-vertex-stores.patch"
+    git -C "$SDK_SRC" apply "$ROOT/patches/rexglue-sdk-optional-vertex-stores.patch"
+fi
 
 if [ ! -f "$ADRENOTOOLS/CMakeLists.txt" ]; then
     step "Fetching libadrenotools"
