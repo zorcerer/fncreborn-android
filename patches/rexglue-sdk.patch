@@ -170,10 +170,10 @@ index 30b207d..2f9cdc4 100644
  void SyncMemory();
  
 diff --git a/src/codegen/builders/vector.cpp b/src/codegen/builders/vector.cpp
-index cbdd7f7..d646fc8 100644
+index cbdd7f7..a888bac 100644
 --- a/src/codegen/builders/vector.cpp
 +++ b/src/codegen/builders/vector.cpp
-@@ -92,21 +92,24 @@ bool build_vmulfp128(BuilderContext& ctx) {
+@@ -92,21 +92,28 @@ bool build_vmulfp128(BuilderContext& ctx) {
  
  bool build_vmaddfp(BuilderContext& ctx) {
    ctx.emit_set_flush_mode(true);
@@ -192,18 +192,22 @@ index cbdd7f7..d646fc8 100644
  
  bool build_vnmsubfp(BuilderContext& ctx) {
 -  // vnmsubfp: vD = -(vA * vB - vC) - negation done by XOR with sign bit (0x80000000)
-+  // vnmsubfp: vD = -(vA * vB - vC) - fused (see vmaddfp above), negation by XOR with the sign bit
++  // vnmsubfp: vD = -(vA * vB - vC) - fused (see vmaddfp above), as -fma(vA, vB, -vC) with the
++  // negations by XOR with the sign bit. SIMDe's fmsub has no fused path on ARM (only fmadd
++  // does), and an unfused cross product of parallel vectors cancels to exactly zero, which
++  // gave fighters NaN rotation axes after fouls on Android.
    ctx.emit_set_flush_mode(true);
    ctx.println(
        "\tsimde_mm_store_ps({}.f32, "
 -      "simde_mm_xor_ps(simde_mm_sub_ps(simde_mm_mul_ps(simde_mm_load_ps({}.f32), "
 -      "simde_mm_load_ps({}.f32)), simde_mm_load_ps({}.f32)), "
-+      "simde_mm_xor_ps(simde_mm_fmsub_ps(simde_mm_load_ps({}.f32), "
-+      "simde_mm_load_ps({}.f32), simde_mm_load_ps({}.f32)), "
++      "simde_mm_xor_ps(simde_mm_fmadd_ps(simde_mm_load_ps({}.f32), "
++      "simde_mm_load_ps({}.f32), simde_mm_xor_ps(simde_mm_load_ps({}.f32), "
++      "simde_mm_castsi128_ps(simde_mm_set1_epi32(int(0x80000000))))), "
        "simde_mm_castsi128_ps(simde_mm_set1_epi32(int(0x80000000)))));",
        ctx.v(ctx.insn.operands[0]), ctx.v(ctx.insn.operands[1]), ctx.v(ctx.insn.operands[2]),
        ctx.v(ctx.insn.operands[3]));
-@@ -147,11 +150,18 @@ bool build_vexptefp(BuilderContext& ctx) {
+@@ -147,11 +154,18 @@ bool build_vexptefp(BuilderContext& ctx) {
    auto vA = ctx.v(ctx.insn.operands[1]);
    ctx.emit_set_flush_mode(true);
    ctx.println("\t{{");
@@ -224,7 +228,7 @@ index cbdd7f7..d646fc8 100644
    // 4th-order minimax polynomial for 2^f, f in [0,1), ~12-bit accuracy
    ctx.println("\t\tsimde__m128 p = simde_mm_set1_ps(1.8775767e-3f);");
    ctx.println("\t\tp = simde_mm_add_ps(simde_mm_mul_ps(p, f), simde_mm_set1_ps(8.9893397e-3f));");
-@@ -162,10 +172,17 @@ bool build_vexptefp(BuilderContext& ctx) {
+@@ -162,10 +176,17 @@ bool build_vexptefp(BuilderContext& ctx) {
    // Construct 2^n by adding n to the IEEE 754 exponent bias and shifting into place
    ctx.println("\t\tsimde__m128i exp_bits = simde_mm_slli_epi32(");
    ctx.println("\t\t\tsimde_mm_add_epi32(simde_mm_cvttps_epi32(n), simde_mm_set1_epi32(127)), 23);");
@@ -245,7 +249,7 @@ index cbdd7f7..d646fc8 100644
    ctx.println("\t}}");
    return true;
  }
-@@ -1095,17 +1112,17 @@ bool build_vpkuhum(BuilderContext& ctx) {
+@@ -1095,17 +1116,17 @@ bool build_vpkuhum(BuilderContext& ctx) {
  
  bool build_vpkuhus(BuilderContext& ctx) {
    // Vector Pack Unsigned Halfword Unsigned Saturate
@@ -274,7 +278,7 @@ index cbdd7f7..d646fc8 100644
    return true;
  }
  
-@@ -1123,17 +1140,12 @@ bool build_vpkuwum(BuilderContext& ctx) {
+@@ -1123,17 +1144,12 @@ bool build_vpkuwum(BuilderContext& ctx) {
  
  bool build_vpkuwus(BuilderContext& ctx) {
    // Vector Pack Unsigned Word Unsigned Saturate
