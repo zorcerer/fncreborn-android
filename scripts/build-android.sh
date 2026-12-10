@@ -52,6 +52,10 @@ if git -C "$SDK_SRC" apply --check "$ROOT/patches/rexglue-sdk-optional-vertex-st
     step "Applying patches/rexglue-sdk-optional-vertex-stores.patch"
     git -C "$SDK_SRC" apply "$ROOT/patches/rexglue-sdk-optional-vertex-stores.patch"
 fi
+if git -C "$SDK_SRC" apply --check "$ROOT/patches/rexglue-sdk-frame-generation.patch" 2>/dev/null; then
+    step "Applying patches/rexglue-sdk-frame-generation.patch"
+    git -C "$SDK_SRC" apply "$ROOT/patches/rexglue-sdk-frame-generation.patch"
+fi
 
 if [ ! -f "$ADRENOTOOLS/CMakeLists.txt" ]; then
     step "Fetching libadrenotools"

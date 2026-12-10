@@ -1,0 +1,609 @@
+# Frame generation hook for the Vulkan presenter (rex/ui/vulkan/frame_generator.h):
+# an app registers a frame generator (FNC Reborn: lsfg-vk); the presenter copies
+# each new guest frame into its inputs and presents the generated frame before
+# the guest frame, with FIFO presentation. Also enables the device features
+# lsfg-vk needs, adds vkCmdBlitImage and an image format option.
+--- a/include/rex/ui/vulkan/device.h
++++ b/include/rex/ui/vulkan/device.h
+@@ -110,6 +110,10 @@
+     bool shaderCullDistance = false;
+     bool sparseBinding = false;
+     bool sparseResidencyBuffer = false;
++    // For app-provided frame generation (frame_generator.h).
++    bool shaderStorageImageExtendedFormats = false;
++    bool shaderStorageImageReadWithoutFormat = false;
++    bool shaderStorageImageWriteWithoutFormat = false;
+ 
+     // VK_KHR_sampler_mirror_clamp_to_edge (#15, promoted to 1.2)
+ 
+@@ -123,6 +127,12 @@
+ 
+     bool scalarBlockLayout = false;
+ 
++    // Vulkan 1.2, for app-provided frame generation (frame_generator.h).
++
++    bool shaderFloat16 = false;
++    bool vulkanMemoryModel = false;
++    bool vulkanMemoryModelDeviceScope = false;
++
+     // VK_KHR_portability_subset (#164)
+ 
+     bool constantAlphaColorBlendFactors = false;
+--- a/src/ui/vulkan/vulkan_device.cpp
++++ b/src/ui/vulkan/vulkan_device.cpp
+@@ -646,6 +646,10 @@
+     XE_UI_VULKAN_FEATURE(shaderCullDistance)
+     XE_UI_VULKAN_FEATURE(sparseBinding)
+     XE_UI_VULKAN_FEATURE(sparseResidencyBuffer)
++    // Needed by frame generators such as lsfg-vk (frame_generator.h).
++    XE_UI_VULKAN_FEATURE(shaderStorageImageExtendedFormats)
++    XE_UI_VULKAN_FEATURE(shaderStorageImageReadWithoutFormat)
++    XE_UI_VULKAN_FEATURE(shaderStorageImageWriteWithoutFormat)
+   }
+ 
+   if (properties.apiVersion >= VK_MAKE_API_VERSION(0, 1, 2, 0)) {
+@@ -653,6 +657,10 @@
+       XE_UI_VULKAN_FEATURE_2(features_1_2, samplerMirrorClampToEdge);
+       XE_UI_VULKAN_FEATURE_2(features_1_2, uniformBufferStandardLayout);
+       XE_UI_VULKAN_FEATURE_2(features_1_2, scalarBlockLayout);
++      // Needed by frame generators such as lsfg-vk (frame_generator.h).
++      XE_UI_VULKAN_FEATURE_2(features_1_2, shaderFloat16);
++      XE_UI_VULKAN_FEATURE_2(features_1_2, vulkanMemoryModel);
++      XE_UI_VULKAN_FEATURE_2(features_1_2, vulkanMemoryModelDeviceScope);
+     }
+   } else {
+     if (ext_1_2_KHR_sampler_mirror_clamp_to_edge) {
+--- a/include/rex/ui/vulkan/presenter.h
++++ b/include/rex/ui/vulkan/presenter.h
+@@ -21,6 +21,7 @@
+ #include <rex/assert.h>
+ #include <rex/ui/presenter.h>
+ #include <rex/ui/surface.h>
++#include <rex/ui/vulkan/frame_generator.h>
+ #include <rex/ui/vulkan/device.h>
+ #include <rex/ui/vulkan/instance.h>
+ #include <rex/ui/vulkan/submission_tracker.h>
+@@ -153,11 +154,12 @@
+   class GuestOutputImage {
+    public:
+     static std::unique_ptr<GuestOutputImage> Create(const VulkanDevice* const vulkan_device,
+-                                                    const uint32_t width, const uint32_t height) {
++                                                    const uint32_t width, const uint32_t height,
++                                                    VkFormat format = kGuestOutputFormat) {
+       assert_not_zero(width);
+       assert_not_zero(height);
+-      auto image =
+-          std::unique_ptr<GuestOutputImage>(new GuestOutputImage(vulkan_device, width, height));
++      auto image = std::unique_ptr<GuestOutputImage>(
++          new GuestOutputImage(vulkan_device, width, height, format));
+       if (!image->Initialize()) {
+         return nullptr;
+       }
+@@ -176,8 +178,8 @@
+ 
+    private:
+     GuestOutputImage(const VulkanDevice* const vulkan_device, const uint32_t width,
+-                     const uint32_t height)
+-        : vulkan_device_(vulkan_device) {
++                     const uint32_t height, VkFormat format)
++        : vulkan_device_(vulkan_device), format_(format) {
+       extent_.width = width;
+       extent_.height = height;
+     }
+@@ -185,6 +187,7 @@
+     bool Initialize();
+ 
+     const VulkanDevice* vulkan_device_;
++    VkFormat format_;
+ 
+     VkExtent2D extent_;
+     VkImage image_ = VK_NULL_HANDLE;
+@@ -481,6 +484,35 @@
+   // well as by presenter initialization and shutdown.
+   PaintContext paint_context_;
+ 
++  // Paints and presents one image as the guest output (the guest frame, or a
++  // generated one).
++  PaintResult PaintAndPresentGuestOutput(bool execute_ui_drawers,
++                                         const GuestOutputProperties& guest_output_properties,
++                                         const GuestOutputPaintConfig& guest_output_paint_config,
++                                         std::shared_ptr<GuestOutputImage> guest_output_image);
++
++  // Frame generation (frame_generator.h): hands a new guest frame to the
++  // frame generator; returns the frame generated between it and the previous
++  // one, ready for painting, or null.
++  std::shared_ptr<GuestOutputImage> GenerateFrame(const GuestOutputImage& guest_frame);
++  void ShutdownFrameGeneration();
++  struct FrameGeneration {
++    std::shared_ptr<VulkanFrameGenerator> generator;
++    bool initialized = false;
++    bool failed = false;
++    uint32_t last_mailbox_index = UINT32_MAX;
++    VkExtent2D extent = {};
++    uint64_t frames = 0;
++    std::shared_ptr<GuestOutputImage> inputs[2];
++    std::shared_ptr<GuestOutputImage> output;
++    // Before generation (the guest frame copy) and after (the output made
++    // ready for painting), each with its own pool (reset whole) and fence.
++    VkCommandPool command_pools[2] = {};
++    VkCommandBuffer command_buffers[2] = {};
++    VkFence fences[2] = {};
++  };
++  FrameGeneration frame_generation_;
++
+ #if defined(REX_HAS_FIDELITYFX_RUNTIME) && REX_HAS_FIDELITYFX_RUNTIME
+   void* temporal_upscaler_context_ = nullptr;
+   uint32_t temporal_upscaler_max_render_width_ = 0;
+--- a/src/ui/vulkan/vulkan_presenter.cpp
++++ b/src/ui/vulkan/vulkan_presenter.cpp
+@@ -121,6 +121,21 @@
+ #include "../shaders/vulkan_spirv/guest_output_triangle_strip_rect_vs.h"
+ }  // namespace shaders
+ 
++namespace {
++std::mutex frame_generator_mutex;
++std::shared_ptr<VulkanFrameGenerator> frame_generator_global;
++}  // namespace
++
++void SetVulkanFrameGenerator(std::shared_ptr<VulkanFrameGenerator> generator) {
++  std::lock_guard<std::mutex> lock(frame_generator_mutex);
++  frame_generator_global = std::move(generator);
++}
++
++std::shared_ptr<VulkanFrameGenerator> GetVulkanFrameGenerator() {
++  std::lock_guard<std::mutex> lock(frame_generator_mutex);
++  return frame_generator_global;
++}
++
+ VulkanPresenter::PaintContext::Submission::~Submission() {
+   const VulkanDevice::Functions& dfn = vulkan_device_->functions();
+   const VkDevice device = vulkan_device_->device();
+@@ -190,6 +205,8 @@
+ }
+ 
+ VulkanPresenter::~VulkanPresenter() {
++  ShutdownFrameGeneration();
++
+   // Destroy the swapchain after its images are not used for drawing anymore.
+   // This is a confusing part in Vulkan, as vkQueuePresentKHR doesn't signal a
+   // fence clearly indicating when it's safe to destroy a swapchain, so we
+@@ -1381,7 +1398,13 @@
+   // interfering with GPU command processing, and also to allow tearing so
+   // variable refresh rate may be used where it's available.
+   // Note: If the priorities here are changes, update the cvar descriptions.
+-  if (REXCVAR_GET(vulkan_allow_present_mode_immediate) &&
++  // Frame generation presents the generated and the guest frame back to back
++  // and relies on FIFO to space them a refresh apart.
++  std::shared_ptr<VulkanFrameGenerator> frame_generator = GetVulkanFrameGenerator();
++  bool frame_generation_fifo = frame_generator && frame_generator->generated_frame_count();
++  if (frame_generation_fifo) {
++    swapchain_create_info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
++  } else if (REXCVAR_GET(vulkan_allow_present_mode_immediate) &&
+       std::find(present_modes.cbegin(), present_modes.cend(), VK_PRESENT_MODE_IMMEDIATE_KHR) !=
+           present_modes.cend()) {
+     // Allowing tearing to reduce latency, and possibly variable refresh rate
+@@ -1480,7 +1503,7 @@
+   image_create_info.pNext = nullptr;
+   image_create_info.flags = 0;
+   image_create_info.imageType = VK_IMAGE_TYPE_2D;
+-  image_create_info.format = kGuestOutputFormat;
++  image_create_info.format = format_;
+   image_create_info.extent.width = extent_.width;
+   image_create_info.extent.height = extent_.height;
+   image_create_info.extent.depth = 1;
+@@ -1488,8 +1511,10 @@
+   image_create_info.arrayLayers = 1;
+   image_create_info.samples = VK_SAMPLE_COUNT_1_BIT;
+   image_create_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+-  image_create_info.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+-                            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
++  // Transfer destination for frame generation inputs (frame_generator.h).
++  image_create_info.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
++                            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
++                            VK_IMAGE_USAGE_STORAGE_BIT;
+   image_create_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+   image_create_info.queueFamilyIndexCount = 0;
+   image_create_info.pQueueFamilyIndices = nullptr;
+@@ -1510,7 +1535,7 @@
+   image_view_create_info.flags = 0;
+   image_view_create_info.image = image_;
+   image_view_create_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+-  image_view_create_info.format = kGuestOutputFormat;
++  image_view_create_info.format = format_;
+   image_view_create_info.components.r = VK_COMPONENT_SWIZZLE_IDENTITY;
+   image_view_create_info.components.g = VK_COMPONENT_SWIZZLE_IDENTITY;
+   image_view_create_info.components.b = VK_COMPONENT_SWIZZLE_IDENTITY;
+@@ -1528,7 +1553,285 @@
+   return true;
+ }
+ 
++void VulkanPresenter::ShutdownFrameGeneration() {
++  FrameGeneration& fg = frame_generation_;
++  const VulkanDevice::Functions& dfn = vulkan_device_->functions();
++  const VkDevice device = vulkan_device_->device();
++  for (VkFence fence : fg.fences) {
++    if (fence != VK_NULL_HANDLE) {
++      dfn.vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
++    }
++  }
++  if (fg.generator && fg.initialized) {
++    fg.generator->DestroyContext();
++  }
++  for (size_t i = 0; i < 2; ++i) {
++    if (fg.fences[i] != VK_NULL_HANDLE) {
++      dfn.vkDestroyFence(device, fg.fences[i], nullptr);
++    }
++    if (fg.command_pools[i] != VK_NULL_HANDLE) {
++      dfn.vkDestroyCommandPool(device, fg.command_pools[i], nullptr);
++    }
++  }
++  frame_generation_ = FrameGeneration();
++}
++
++std::shared_ptr<VulkanPresenter::GuestOutputImage> VulkanPresenter::GenerateFrame(
++    const GuestOutputImage& guest_frame) {
++  FrameGeneration& fg = frame_generation_;
++  if (fg.failed) {
++    return nullptr;
++  }
++  if (!fg.generator) {
++    fg.generator = GetVulkanFrameGenerator();
++    if (!fg.generator || !fg.generator->generated_frame_count()) {
++      // Off for the session.
++      fg.failed = true;
++      return nullptr;
++    }
++  }
++  auto fail = [&fg](const char* what) -> std::shared_ptr<GuestOutputImage> {
++    REXLOG_ERROR("VulkanPresenter: frame generation turned off: {}", what);
++    fg.failed = true;
++    return nullptr;
++  };
++
++  const VulkanDevice::Functions& dfn = vulkan_device_->functions();
++  const VkDevice device = vulkan_device_->device();
++  const uint32_t queue_family = vulkan_device_->queue_family_graphics_compute();
++
++  if (!fg.initialized) {
++    VulkanDevice::Queue& queue = *vulkan_device_->queue_families()[queue_family].queues[0];
++    VulkanFrameGenerator::Device generator_device;
++    generator_device.get_instance_proc_addr =
++        vulkan_device_->vulkan_instance()->functions().vkGetInstanceProcAddr;
++    generator_device.instance = vulkan_device_->vulkan_instance()->instance();
++    generator_device.physical_device = vulkan_device_->physical_device();
++    generator_device.device = device;
++    generator_device.queue_family = queue_family;
++    generator_device.queue = queue.queue;
++    generator_device.queue_mutex = &queue.mutex;
++    // Marked initialized first so a failure still gets DestroyContext.
++    fg.initialized = true;
++    if (!fg.generator->Initialize(generator_device)) {
++      return fail("the frame generator could not start");
++    }
++    for (size_t i = 0; i < 2; ++i) {
++      VkCommandPoolCreateInfo pool_info = {};
++      pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
++      pool_info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
++      pool_info.queueFamilyIndex = queue_family;
++      if (dfn.vkCreateCommandPool(device, &pool_info, nullptr, &fg.command_pools[i]) !=
++          VK_SUCCESS) {
++        return fail("command pool");
++      }
++      VkCommandBufferAllocateInfo buffer_info = {};
++      buffer_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
++      buffer_info.commandPool = fg.command_pools[i];
++      buffer_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
++      buffer_info.commandBufferCount = 1;
++      if (dfn.vkAllocateCommandBuffers(device, &buffer_info, &fg.command_buffers[i]) !=
++          VK_SUCCESS) {
++        return fail("command buffer");
++      }
++      VkFenceCreateInfo fence_info = {};
++      fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
++      fence_info.flags = VK_FENCE_CREATE_SIGNALED_BIT;
++      if (dfn.vkCreateFence(device, &fence_info, nullptr, &fg.fences[i]) != VK_SUCCESS) {
++        return fail("fence");
++      }
++    }
++    REXLOG_INFO("VulkanPresenter: frame generation on, {} generated frame(s) per guest frame",
++                fg.generator->generated_frame_count());
++  }
++
++  // (Re)create the images and the generator's context for this frame size.
++  const VkExtent2D extent = guest_frame.extent();
++  if (!fg.output || extent.width != fg.extent.width || extent.height != fg.extent.height) {
++    dfn.vkWaitForFences(device, 2, fg.fences, VK_TRUE, UINT64_MAX);
++    fg.generator->DestroyContext();
++    fg.output.reset();
++    for (std::shared_ptr<GuestOutputImage>& input : fg.inputs) {
++      input = GuestOutputImage::Create(vulkan_device_, extent.width, extent.height,
++                                       VulkanFrameGenerator::kFormat);
++      if (!input) {
++        return fail("input image");
++      }
++    }
++    fg.output = GuestOutputImage::Create(vulkan_device_, extent.width, extent.height,
++                                         VulkanFrameGenerator::kFormat);
++    if (!fg.output) {
++      return fail("output image");
++    }
++    if (!fg.generator->CreateContext(fg.inputs[0]->image(), fg.inputs[1]->image(),
++                                     {fg.output->image()}, extent)) {
++      return fail("the frame generator context could not be created");
++    }
++    fg.extent = extent;
++    fg.frames = 0;
++  }
++
++  auto image_barrier = [](VkImage image, VkImageLayout old_layout, VkImageLayout new_layout,
++                          VkAccessFlags src_access, VkAccessFlags dst_access) {
++    VkImageMemoryBarrier barrier = {};
++    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
++    barrier.srcAccessMask = src_access;
++    barrier.dstAccessMask = dst_access;
++    barrier.oldLayout = old_layout;
++    barrier.newLayout = new_layout;
++    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++    barrier.image = image;
++    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
++    barrier.subresourceRange.levelCount = 1;
++    barrier.subresourceRange.layerCount = 1;
++    return barrier;
++  };
++  auto begin = [&](size_t index) -> VkCommandBuffer {
++    dfn.vkWaitForFences(device, 1, &fg.fences[index], VK_TRUE, UINT64_MAX);
++    dfn.vkResetFences(device, 1, &fg.fences[index]);
++    dfn.vkResetCommandPool(device, fg.command_pools[index], 0);
++    VkCommandBufferBeginInfo begin_info = {};
++    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
++    begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
++    dfn.vkBeginCommandBuffer(fg.command_buffers[index], &begin_info);
++    return fg.command_buffers[index];
++  };
++  auto submit = [&](size_t index) -> bool {
++    dfn.vkEndCommandBuffer(fg.command_buffers[index]);
++    VkSubmitInfo submit_info = {};
++    submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
++    submit_info.commandBufferCount = 1;
++    submit_info.pCommandBuffers = &fg.command_buffers[index];
++    VulkanDevice::Queue::Acquisition queue_acquisition(
++        vulkan_device_->AcquireQueue(queue_family, 0));
++    return dfn.vkQueueSubmit(queue_acquisition.queue(), 1, &submit_info, fg.fences[index]) ==
++           VK_SUCCESS;
++  };
++
++  // 1. Convert the guest frame (10 bits per channel) into the input the
++  // generator treats as the newest.
++  VkImage input = fg.inputs[fg.frames % 2]->image();
++  {
++    VkCommandBuffer command_buffer = begin(0);
++    VkImageMemoryBarrier barriers[4];
++    uint32_t barrier_count = 0;
++    VkPipelineStageFlags src_stages = kGuestOutputInternalStageMask;
++    if (fg.frames == 0) {
++      for (const std::shared_ptr<GuestOutputImage>& image :
++           {fg.inputs[0], fg.inputs[1], fg.output}) {
++        barriers[barrier_count++] = image_barrier(
++            image->image(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 0,
++            VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
++      }
++      src_stages |= VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
++    } else {
++      // The output was last painted from; the input last read by the
++      // generator.
++      barriers[barrier_count++] = image_barrier(
++          fg.output->image(), kGuestOutputInternalLayout, VK_IMAGE_LAYOUT_GENERAL,
++          kGuestOutputInternalAccessMask, VK_ACCESS_SHADER_WRITE_BIT);
++      barriers[barrier_count++] =
++          image_barrier(input, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
++                        VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
++      src_stages |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
++    }
++    barriers[barrier_count++] = image_barrier(
++        guest_frame.image(), kGuestOutputInternalLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++        kGuestOutputInternalAccessMask, VK_ACCESS_TRANSFER_READ_BIT);
++    dfn.vkCmdPipelineBarrier(command_buffer, src_stages,
++                             VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
++                             0, 0, nullptr, 0, nullptr, barrier_count, barriers);
++    VkImageBlit blit = {};
++    blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
++    blit.srcSubresource.layerCount = 1;
++    blit.srcOffsets[1] = {int32_t(extent.width), int32_t(extent.height), 1};
++    blit.dstSubresource = blit.srcSubresource;
++    blit.dstOffsets[1] = blit.srcOffsets[1];
++    dfn.vkCmdBlitImage(command_buffer, guest_frame.image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++                       input, VK_IMAGE_LAYOUT_GENERAL, 1, &blit, VK_FILTER_NEAREST);
++    VkImageMemoryBarrier after[2] = {
++        image_barrier(guest_frame.image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++                      kGuestOutputInternalLayout, 0, kGuestOutputInternalAccessMask),
++        image_barrier(input, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
++                      VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
++    };
++    dfn.vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
++                             kGuestOutputInternalStageMask | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
++                             0, 0, nullptr, 0, nullptr, 2, after);
++    if (!submit(0)) {
++      return fail("submitting the guest frame copy");
++    }
++  }
++  ++fg.frames;
++
++  // 2. Generate, on the same queue after the copy.
++  if (!fg.generator->Generate()) {
++    return fail("the frame generator failed");
++  }
++
++  // 3. Make the output ready for painting.
++  {
++    VkCommandBuffer command_buffer = begin(1);
++    VkImageMemoryBarrier barrier =
++        image_barrier(fg.output->image(), VK_IMAGE_LAYOUT_GENERAL, kGuestOutputInternalLayout,
++                      VK_ACCESS_SHADER_WRITE_BIT, kGuestOutputInternalAccessMask);
++    dfn.vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
++                             kGuestOutputInternalStageMask, 0, 0, nullptr, 0, nullptr, 1,
++                             &barrier);
++    if (!submit(1)) {
++      return fail("submitting the output transition");
++    }
++  }
++
++  // The first frame has no previous one to generate from.
++  return fg.frames >= 2 ? fg.output : nullptr;
++}
++
+ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_drawers) {
++  GuestOutputProperties guest_output_properties;
++  GuestOutputPaintConfig guest_output_paint_config;
++  std::shared_ptr<GuestOutputImage> guest_output_image;
++  uint32_t guest_output_mailbox_index;
++  {
++    std::unique_lock<std::mutex> guest_output_consumer_lock(ConsumeGuestOutput(
++        guest_output_mailbox_index, &guest_output_properties, &guest_output_paint_config));
++    if (guest_output_mailbox_index != UINT32_MAX) {
++      assert_true(guest_output_images_[guest_output_mailbox_index].ever_successfully_refreshed);
++      guest_output_image = guest_output_images_[guest_output_mailbox_index].image;
++    }
++    // Incremented the reference count of the guest output image - safe to leave
++    // the consumer critical section now as everything here either will be using
++    // the new reference or is exclusively owned by main target painting (and
++    // multiple threads can't paint the main target at the same time).
++  }
++
++  // Frame generation: a new guest frame is in a different mailbox slot than
++  // the previous one. Present the frame generated between the previous guest
++  // frame and this one first; FIFO presentation spaces the two a refresh
++  // apart.
++  if (guest_output_image && guest_output_mailbox_index != frame_generation_.last_mailbox_index) {
++    frame_generation_.last_mailbox_index = guest_output_mailbox_index;
++    std::shared_ptr<GuestOutputImage> generated = GenerateFrame(*guest_output_image);
++    if (generated) {
++      PaintResult generated_result = PaintAndPresentGuestOutput(
++          execute_ui_drawers, guest_output_properties, guest_output_paint_config, generated);
++      if (generated_result == PaintResult::kGpuLostExternally ||
++          generated_result == PaintResult::kGpuLostResponsible ||
++          generated_result == PaintResult::kNotPresentedConnectionOutdated) {
++        return generated_result;
++      }
++    }
++  }
++
++  return PaintAndPresentGuestOutput(execute_ui_drawers, guest_output_properties,
++                                    guest_output_paint_config, guest_output_image);
++}
++
++Presenter::PaintResult VulkanPresenter::PaintAndPresentGuestOutput(
++    bool execute_ui_drawers, const GuestOutputProperties& guest_output_properties,
++    const GuestOutputPaintConfig& guest_output_paint_config,
++    std::shared_ptr<GuestOutputImage> guest_output_image) {
+   // Begin the submission in place of the one not currently potentially used on
+   // the GPU.
+   uint64_t current_paint_submission_index =
+@@ -1628,23 +1931,6 @@
+ 
+   bool swapchain_image_pass_begun = false;
+ 
+-  GuestOutputProperties guest_output_properties;
+-  GuestOutputPaintConfig guest_output_paint_config;
+-  std::shared_ptr<GuestOutputImage> guest_output_image;
+-  {
+-    uint32_t guest_output_mailbox_index;
+-    std::unique_lock<std::mutex> guest_output_consumer_lock(ConsumeGuestOutput(
+-        guest_output_mailbox_index, &guest_output_properties, &guest_output_paint_config));
+-    if (guest_output_mailbox_index != UINT32_MAX) {
+-      assert_true(guest_output_images_[guest_output_mailbox_index].ever_successfully_refreshed);
+-      guest_output_image = guest_output_images_[guest_output_mailbox_index].image;
+-    }
+-    // Incremented the reference count of the guest output image - safe to leave
+-    // the consumer critical section now as everything here either will be using
+-    // the new reference or is exclusively owned by main target painting (and
+-    // multiple threads can't paint the main target at the same time).
+-  }
+-
+   if (guest_output_image) {
+     VkExtent2D max_framebuffer_extent =
+         util::GetMax2DFramebufferExtent(vulkan_device_->properties());
+--- a/include/rex/ui/vulkan/functions/device_1_0.inc
++++ b/include/rex/ui/vulkan/functions/device_1_0.inc
+@@ -10,6 +10,7 @@
+ XE_UI_VULKAN_FUNCTION(vkCmdBindIndexBuffer)
+ XE_UI_VULKAN_FUNCTION(vkCmdBindPipeline)
+ XE_UI_VULKAN_FUNCTION(vkCmdBindVertexBuffers)
++XE_UI_VULKAN_FUNCTION(vkCmdBlitImage)
+ XE_UI_VULKAN_FUNCTION(vkCmdClearAttachments)
+ XE_UI_VULKAN_FUNCTION(vkCmdClearColorImage)
+ XE_UI_VULKAN_FUNCTION(vkCmdCopyBuffer)
+diff --git a/include/rex/ui/vulkan/frame_generator.h b/include/rex/ui/vulkan/frame_generator.h
+new file mode 100644
+index 0000000..166329b
+--- /dev/null
++++ b/include/rex/ui/vulkan/frame_generator.h
+@@ -0,0 +1,68 @@
++/**
++ * @file        ui/vulkan/frame_generator.h
++ * @brief       Frame generation between guest frames, provided by the app
++ *
++ * The SDK has no frame generator of its own: an app registers one (for
++ * example built on lsfg-vk) with SetVulkanFrameGenerator before the
++ * presenter connects to a surface. The presenter then copies each new guest
++ * frame into one of two input images and, from the second frame on, paints
++ * the generated frame before the guest frame, with FIFO presentation so the
++ * display spaces them evenly.
++ */
++
++#pragma once
++
++#include <memory>
++#include <mutex>
++#include <vector>
++
++#include <rex/ui/vulkan/api.h>
++
++namespace rex::ui::vulkan {
++
++class VulkanFrameGenerator {
++ public:
++  // Format of the input and output images.
++  static constexpr VkFormat kFormat = VK_FORMAT_R8G8B8A8_UNORM;
++
++  // The presenter's device; work is submitted to its graphics and compute
++  // queue 0, with queue_mutex held for host access to the queue.
++  struct Device {
++    PFN_vkGetInstanceProcAddr get_instance_proc_addr = nullptr;
++    VkInstance instance = VK_NULL_HANDLE;
++    VkPhysicalDevice physical_device = VK_NULL_HANDLE;
++    VkDevice device = VK_NULL_HANDLE;
++    uint32_t queue_family = 0;
++    VkQueue queue = VK_NULL_HANDLE;
++    std::recursive_mutex* queue_mutex = nullptr;
++  };
++
++  virtual ~VulkanFrameGenerator() = default;
++
++  // Frames generated between two guest frames; 0 turns frame generation off.
++  // Must not change after the presenter connects to a surface.
++  virtual uint32_t generated_frame_count() const = 0;
++
++  // Called once, on the painting thread, before the first context. False
++  // turns frame generation off for the session.
++  virtual bool Initialize(const Device& device) = 0;
++
++  // Replaces any earlier context. The images are kFormat, extent-sized and
++  // in VK_IMAGE_LAYOUT_GENERAL whenever Generate is called.
++  virtual bool CreateContext(VkImage input_0, VkImage input_1, const std::vector<VkImage>& outputs,
++                             VkExtent2D extent) = 0;
++
++  // Generates into the outputs from the two inputs (the newest guest frame
++  // is in input (frame number % 2)), submitting after everything submitted
++  // to the queue before the call. False turns frame generation off.
++  virtual bool Generate() = 0;
++
++  // Destroys the context before the presenter destroys its images.
++  virtual void DestroyContext() = 0;
++};
++
++// The frame generator for Vulkan presenters created from now on, or null.
++void SetVulkanFrameGenerator(std::shared_ptr<VulkanFrameGenerator> generator);
++std::shared_ptr<VulkanFrameGenerator> GetVulkanFrameGenerator();
++
++}  // namespace rex::ui::vulkan

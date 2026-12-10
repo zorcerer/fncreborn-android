@@ -50,6 +50,11 @@ class FncApp : public rex::ReXApp {
     if (const char* info = std::getenv("FNC_APP_INFO")) {
       REXLOG_INFO("[FNC-APP] {}", info);
     }
+#if defined(FNC_FRAMEGEN)
+    // Before the presenter connects to the window: frame generation needs
+    // FIFO presentation, chosen when the swapchain is created.
+    fnc_framegen::Start();
+#endif
   }
   // void OnPreSetup(rex::RuntimeConfig& config) override {}
   // void OnLoadXexImage(std::string& xex_image) override {}
@@ -59,9 +64,6 @@ class FncApp : public rex::ReXApp {
     // FNCReborn.exe.
     fnc_prof::Start(PPCImageConfig.func_mappings);
     fnc_perf::Start();
-#if defined(FNC_FRAMEGEN)
-    fnc_framegen::Start();
-#endif
   }
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
     if (window()) window()->SetTitle("FNC Reborn");

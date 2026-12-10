@@ -148,6 +148,7 @@ public class GameActivity extends SDLActivity {
             Log.e("FNCReborn", "Could not pass settings to the game", e);
         }
         super.onCreate(savedInstanceState);
+        requestFrameGenerationRefreshRate();
         if (PerformanceHints.enabled(this)) {
             performanceHints = PerformanceHints.create(this,
                     GameSettings.get(this, GameSettings.FRAME_RATE, 30), GameActivity::swapCount);
@@ -257,6 +258,23 @@ public class GameActivity extends SDLActivity {
         fpsLastCount = count;
         fpsLastTime = now;
         handler.postDelayed(this::updateFps, FPS_INTERVAL_MS);
+    }
+
+    /**
+     * With frame generation on, the presenter shows the generated and the game
+     * frame a display refresh apart, so the display should refresh at
+     * (generated + 1) x the game's frame rate: 60 Hz for 2x at 30 fps.
+     */
+    private void requestFrameGenerationRefreshRate() {
+        int generated = GameSettings.get(this, GameSettings.FRAME_GENERATION, 0);
+        if (generated <= 0 || !FrameGeneration.hasDll(this)) {
+            return;
+        }
+        float rate = GameSettings.get(this, GameSettings.FRAME_RATE, 30) * (generated + 1);
+        android.view.WindowManager.LayoutParams params = getWindow().getAttributes();
+        params.preferredRefreshRate = rate;
+        getWindow().setAttributes(params);
+        Log.i("FNCReborn", "Frame generation: display refresh rate " + rate + " Hz requested");
     }
 
     /** App version, device, chip, Android version, GPU and GPU driver, for the log. */

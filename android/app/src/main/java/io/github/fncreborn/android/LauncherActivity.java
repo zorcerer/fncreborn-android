@@ -34,6 +34,8 @@ public class LauncherActivity extends Activity {
     // The values the game accepts (see FNCReborn.toml).
     private static final int[] FRAME_RATES = {30, 40, 50, 60, 120};
     private static final int[] SCALES = {1, 2};
+    // Frames generated between two game frames: off, 2x, 3x.
+    private static final int[] FRAME_GENERATION_MODES = {0, 1, 2};
     // How many frames the game may prepare ahead of the GPU. The first entry is
     // what the game uses when the setting is absent.
     private static final int[] QUEUED_FRAMES = {2, 1, 3};
@@ -71,6 +73,7 @@ public class LauncherActivity extends Activity {
     private Button systemDriverButton;
     private TextView losslessStatus;
     private Button losslessRemoveButton;
+    private Ui.Row frameGenerationButton;
     private Ui.Row frameRateButton;
     private Ui.Row resolutionButton;
     private Ui.Row queuedFramesButton;
@@ -195,6 +198,8 @@ public class LauncherActivity extends Activity {
         column.addView(losslessStatus, losslessParams);
         Ui.button(this, column, "Import Lossless.dll", false,
                 v -> pickFile(REQUEST_PICK_LOSSLESS));
+        frameGenerationButton = Ui.row(this, column, "Frame generation",
+                v -> cycle(GameSettings.FRAME_GENERATION, FRAME_GENERATION_MODES));
         losslessRemoveButton = Ui.button(this, column, "Remove Lossless.dll", false, v -> {
             FrameGeneration.remove(this);
             message = "";
@@ -305,17 +310,25 @@ public class LauncherActivity extends Activity {
                 "Writes timings to FNCReborn.log");
         for (View row : new View[] {frameRateButton, resolutionButton, upscalerButton,
                 queuedFramesButton, readbackButton, fpsButton, hintsButton, touchButton,
-                touchVibrationButton, audioDriverButton,
+                touchVibrationButton, audioDriverButton, frameGenerationButton,
                 audioBufferButton, turnipButton, audioDumpButton, profileButton}) {
             row.setEnabled(!installing);
         }
         boolean lossless = FrameGeneration.hasDll(this);
         losslessStatus.setText(lossless
-                ? "Lossless.dll imported. Frame generation is being built; for now the game "
-                        + "only checks that the shaders can be read from it (see the log)."
+                ? "Lossless.dll imported. Frame generation shows extra frames between the "
+                        + "game's own, with about a frame of extra input lag. Experimental; it "
+                        + "needs GPU headroom, so it can make slower phones worse."
                 : "Frame generation uses Lossless Scaling's algorithm (lsfg-vk). Import "
                         + "Lossless.dll from your own copy of Lossless Scaling (Steam); "
                         + "FNC Reborn doesn't include it.");
+        int generated = GameSettings.get(this, GameSettings.FRAME_GENERATION, 0);
+        int gameFps = GameSettings.get(this, GameSettings.FRAME_RATE, 30);
+        frameGenerationButton.set(generated <= 0 ? "Off"
+                        : (generated + 1) + "x (" + (gameFps * (generated + 1)) + " fps)",
+                generated > 0 ? "The display is asked for " + (gameFps * (generated + 1))
+                        + " Hz" : null);
+        frameGenerationButton.setVisibility(lossless ? View.VISIBLE : View.GONE);
         losslessRemoveButton.setVisibility(lossless && !installing ? View.VISIBLE : View.GONE);
         driverButton.setVisibility(!installing ? View.VISIBLE : View.GONE);
         systemDriverButton.setVisibility(!installing && driver != null ? View.VISIBLE : View.GONE);
