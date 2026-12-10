@@ -1,0 +1,77 @@
+# Lets devices without vertexPipelineStoresAndAtomics (the stock Mali drivers)
+# run the GPU emulation: draws whose vertex shader writes memory are skipped
+# and logged once per shader ([FNC-MEMEXPORT]), as is their first use on
+# devices that have the feature.
+--- a/src/ui/vulkan/vulkan_device.cpp
++++ b/src/ui/vulkan/vulkan_device.cpp
+@@ -118,11 +118,13 @@
+       return nullptr;
+     }
+     if (!supported_features.vertexPipelineStoresAndAtomics) {
++      // Only vertex shaders that write memory (memexport) need it; their draws
++      // are skipped and logged (see VulkanCommandProcessor::IssueDraw). The
++      // stock Mali drivers lack it.
+       REXLOG_WARN(
+-          "Vulkan device '{}' doesn't support vertexPipelineStoresAndAtomics, which "
+-          "is required for Vulkan GPU emulation parity",
++          "Vulkan device '{}' doesn't support vertexPipelineStoresAndAtomics; vertex "
++          "shaders that write memory will be skipped",
+           properties.deviceName);
+-      return nullptr;
+     }
+     if (REXCVAR_GET(vulkan_require_geometry_shader) && !supported_features.geometryShader) {
+       REXLOG_WARN(
+--- a/src/graphics/vulkan/command_processor.cpp
++++ b/src/graphics/vulkan/command_processor.cpp
+@@ -20,6 +20,7 @@
+ #include <string>
+ #include <string_view>
+ #include <tuple>
++#include <unordered_set>
+ #include <utility>
+ #include <vector>
+ 
+@@ -952,10 +953,9 @@
+     return false;
+   }
+   if (!device_properties.vertexPipelineStoresAndAtomics) {
+-    REXGPU_ERROR(
+-        "Vulkan vertexPipelineStoresAndAtomics is required for GPU emulation and "
+-        "D3D12 parity, but unsupported by the selected device");
+-    return false;
++    REXGPU_WARN(
++        "Vulkan vertexPipelineStoresAndAtomics is unsupported by the selected device: "
++        "draws whose vertex shader writes memory will be skipped");
+   }
+   if (!device_properties.geometryShader) {
+     if (REXCVAR_GET(vulkan_require_geometry_shader)) {
+@@ -3788,11 +3788,25 @@
+   pipeline_cache_->AnalyzeShaderUcode(*vertex_shader);
+   bool memexport_used_vertex = vertex_shader->memexport_eM_written() != 0;
+   if (memexport_used_vertex) {
++    // Logged once per shader, so a log shows whether a game uses vertex
++    // shader memory export at all.
++    static std::unordered_set<uint64_t> memexport_vertex_shaders_seen;
++    bool first_use =
++        memexport_vertex_shaders_seen.insert(vertex_shader->ucode_data_hash()).second;
+     if (!device_properties.vertexPipelineStoresAndAtomics) {
+-      REXGPU_ERROR(
+-          "Vertex shader memexport draw encountered without "
+-          "vertexPipelineStoresAndAtomics support");
+-      return false;
++      // Without vertexPipelineStoresAndAtomics the shader can't be translated
++      // with its memory writes; skip the draw rather than stop emulation.
++      if (first_use) {
++        REXGPU_WARN(
++            "[FNC-MEMEXPORT] skipping draws of vertex shader {:016X}: it writes memory, which "
++            "needs vertexPipelineStoresAndAtomics",
++            vertex_shader->ucode_data_hash());
++      }
++      return true;
++    }
++    if (first_use) {
++      REXGPU_INFO("[FNC-MEMEXPORT] vertex shader {:016X} writes memory",
++                  vertex_shader->ucode_data_hash());
+     }
+     draw_util::AddMemExportRanges(regs, *vertex_shader, memexport_ranges_);
+   }

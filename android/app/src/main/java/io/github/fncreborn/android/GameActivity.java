@@ -2,6 +2,7 @@ package io.github.fncreborn.android;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -106,6 +107,8 @@ public class GameActivity extends SDLActivity {
         try {
             Os.setenv("FNC_HOME", Storage.home(this).getAbsolutePath(), true);
             Os.setenv("FNC_GAME", Storage.gameFolder(this).getAbsolutePath(), true);
+            // Written as the first [FNC-APP] line of FNCReborn.log.
+            Os.setenv("FNC_APP_INFO", appInfo(), true);
             // A custom Vulkan driver installed from the launcher: the runtime
             // hands these to libadrenotools when it opens Vulkan.
             File driver = GpuDriver.library(this);
@@ -248,6 +251,25 @@ public class GameActivity extends SDLActivity {
         fpsLastCount = count;
         fpsLastTime = now;
         handler.postDelayed(this::updateFps, FPS_INTERVAL_MS);
+    }
+
+    /** App version, device, chip, Android version, GPU and GPU driver, for the log. */
+    private String appInfo() {
+        String version;
+        try {
+            android.content.pm.PackageInfo info =
+                    getPackageManager().getPackageInfo(getPackageName(), 0);
+            version = info.versionName + " (" + info.getLongVersionCode() + ")";
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            version = "?";
+        }
+        String driver = GpuDriver.displayName(this);
+        return "FNC Reborn Android " + version
+                + " | " + Build.MANUFACTURER + " " + Build.MODEL
+                + " | " + Build.SOC_MANUFACTURER + " " + Build.SOC_MODEL
+                + " | Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
+                + " | GPU " + GpuInfo.name(this)
+                + " | driver " + (driver != null ? driver : "system");
     }
 
     /** nativeSwapCount, or -1 while the game library is not loaded. */

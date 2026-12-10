@@ -10,6 +10,7 @@
 #include <filesystem>
 
 #include <rex/cvar.h>
+#include <rex/logging.h>
 #include <rex/rex_app.h>
 #include <rex/ui/overlay/achievement_notification.h>
 
@@ -38,7 +39,13 @@ class FncApp : public rex::ReXApp {
   }
 
   // Override virtual hooks for customization:
-  // void OnPostInitLogging() override {}
+  void OnPostInitLogging() override {
+    // The Android launcher describes the app version, device and GPU in
+    // FNC_APP_INFO, so a log says which version it came from.
+    if (const char* info = std::getenv("FNC_APP_INFO")) {
+      REXLOG_INFO("[FNC-APP] {}", info);
+    }
+  }
   // void OnPreSetup(rex::RuntimeConfig& config) override {}
   // void OnLoadXexImage(std::string& xex_image) override {}
   // void OnPostLoadXexImage() override {}

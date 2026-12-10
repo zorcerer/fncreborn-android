@@ -46,6 +46,9 @@ Tested on a Retroid Pocket 6. Gameplay runs fine.
   and unzip. About 20 GB of free disk space.
 - An ARM64 Android 13 (or newer) device with Vulkan. An Adreno GPU with a
   Mesa Turnip driver is what the port is tested with.
+- Mali GPUs: the system driver may not start the game; a PanVK driver
+  installed with **Install GPU driver (.zip)** usually does. Performance is
+  low on some Mali chips, as the port is tuned on Adreno.
 
 ### Checking your disc
 
@@ -167,6 +170,7 @@ Whompay's sources it adds:
 | `patches/rexglue-sdk-vulkan-*.patch` | Faster Vulkan rendering and texture readback |
 | `patches/rexglue-sdk-fsr1.patch` | FSR 1 and CAS upscaling |
 | `patches/rexglue-sdk-utility-drives.patch` | Mounts the `cache:` and `scratch:` drives the game needs for instant replays |
+| `patches/rexglue-sdk-optional-vertex-stores.patch` | Runs on GPUs without `vertexPipelineStoresAndAtomics` (the stock Mali drivers) |
 | `project/src/fnc_android_jni.cpp` | What the app reads from the game, such as the frame rate |
 | `project/src/fnc_perf_log.cpp`, `fnc_profiler_posix.cpp` | Performance log and profiler for Linux and Android |
 | `scripts/*.sh` | The Linux and Android build scripts |
