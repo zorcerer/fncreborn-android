@@ -22,6 +22,11 @@ GRADLE_VERSION="8.9"
 ADRENOTOOLS="$BUILD/libadrenotools"
 ADRENOTOOLS_REPO="https://github.com/bylaws/libadrenotools.git"
 ADRENOTOOLS_COMMIT="8fae8ce254dfc1344527e05301e43f37dea2df80"
+# Frame generation: GameNative's Android port of lsfg-vk 1.0.x (MIT), pinned
+# to v1.0.6-android. Later lsfg-vk versions are not MIT; do not move past 1.0.x.
+LSFG="$BUILD/lsfg-vk-android"
+LSFG_REPO="https://github.com/GameNative/lsfg-vk-android.git"
+LSFG_COMMIT="437208aad4296629bc5ebd98570f932c612a69fa"
 VARIANT="${1:-debug}"
 JOBS="${JOBS:-$(nproc)}"
 
@@ -55,6 +60,13 @@ if [ ! -f "$ADRENOTOOLS/CMakeLists.txt" ]; then
     git -C "$ADRENOTOOLS" submodule update --init --recursive
 fi
 
+if [ ! -f "$LSFG/framegen/CMakeLists.txt" ]; then
+    step "Fetching lsfg-vk-android"
+    git clone "$LSFG_REPO" "$LSFG"
+    git -C "$LSFG" -c advice.detachedHead=false checkout --force "$LSFG_COMMIT"
+    git -C "$LSFG" submodule update --init --recursive
+fi
+
 toolchain=(-G Ninja -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake"
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-33 -DANDROID_STL=c++_shared
     -DCMAKE_BUILD_TYPE=Release)
@@ -71,6 +83,7 @@ step "Building the game library"
 cmake -S "$ROOT/project" -B "$BUILD/game-android-arm64" "${toolchain[@]}" \
     -DCMAKE_PREFIX_PATH="$SDK_INSTALL" -DCMAKE_FIND_ROOT_PATH="$SDK_INSTALL" \
     -DFNC_GENERATED_DIR="$BUILD/generated" -DFNC_ENABLE_FSR1=ON \
+    -DFNC_LSFG_DIR="$LSFG" \
     > "$BUILD/game-android-configure.log"
 cmake --build "$BUILD/game-android-arm64" -j "$JOBS"
 

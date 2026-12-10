@@ -89,6 +89,17 @@ The Android version (`scripts/build-android.sh`, `android/`) additionally uses:
 | Android SDK, NDK and Gradle by Google | [Android SDK License](https://developer.android.com/studio/terms), Apache-2.0 | Build tools, installed into `build/android` by `scripts/install-android-sdk.sh`; the NDK's `libc++_shared.so` (Apache-2.0 with LLVM exception) is shipped in the APK |
 | SDL's Android activity (`org.libsdl.app`) | Zlib | Compiled into the APK from the SDL checkout the SDK uses |
 | [FidelityFX](https://github.com/GPUOpen-Effects) CAS and FSR 1 by AMD | MIT | Output scaling (`present_effect`); the compiled shaders are part of the SDK and enabled by `patches/rexglue-sdk-fsr1.patch` |
+| [lsfg-vk-android](https://github.com/GameNative/lsfg-vk-android) 1.0.x by GameNative, a port of [lsfg-vk](https://lsfg-vk.dev) 1.0 by PancakeTAS | MIT | Frame generation: the frame generator and the shader extraction, fetched during the build (pinned to `v1.0.6-android`) and compiled into `libmain.so`. Later lsfg-vk versions are not MIT and are not used |
+| [DXVK](https://github.com/doitsujin/dxvk) DXBC translator, as packaged by lsfg-vk (`dxbc`) | Zlib | Translates the shaders read from the player's Lossless.dll to SPIR-V; compiled into `libmain.so` |
+| [pe-parse](https://github.com/trailofbits/pe-parse) by Trail of Bits | MIT | Reads the player's Lossless.dll; compiled into `libmain.so` |
+| [volk](https://github.com/zeux/volk) by Arseny Kapoulkine | MIT | Vulkan function loading for the frame generator; compiled into `libmain.so` |
+
+## Lossless Scaling
+
+Frame generation uses the algorithm of Lossless Scaling (on Steam). Its shaders
+are not part of this repository or the APK: the player imports `Lossless.dll`
+from their own copy of Lossless Scaling, and the app reads the shaders from
+it on the device.
 
 ## Game data
 

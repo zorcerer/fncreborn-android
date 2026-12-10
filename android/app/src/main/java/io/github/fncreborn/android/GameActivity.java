@@ -107,6 +107,12 @@ public class GameActivity extends SDLActivity {
         try {
             Os.setenv("FNC_HOME", Storage.home(this).getAbsolutePath(), true);
             Os.setenv("FNC_GAME", Storage.gameFolder(this).getAbsolutePath(), true);
+            // The player's own Lossless.dll for frame generation (lsfg-vk).
+            if (FrameGeneration.hasDll(this)) {
+                Os.setenv("LSFG_DLL_PATH_UNIX", FrameGeneration.dll(this).getAbsolutePath(), true);
+            } else {
+                Os.unsetenv("LSFG_DLL_PATH_UNIX");
+            }
             // Written as the first [FNC-APP] line of FNCReborn.log.
             Os.setenv("FNC_APP_INFO", appInfo(), true);
             // A custom Vulkan driver installed from the launcher: the runtime

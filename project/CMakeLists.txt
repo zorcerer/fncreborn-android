@@ -78,6 +78,29 @@ target_include_directories(fnc PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${FNC_GENERATED_DIR})
 target_link_libraries(fnc PRIVATE fnc_recomp rex::runtime)
+
+# Frame generation (Android): GameNative's port of lsfg-vk 1.0.x (MIT), fetched
+# by scripts/build-android.sh. The frame generator, the DXBC to SPIR-V
+# translator and the DLL reader are built here as static libraries; the
+# shaders come from the player's own Lossless.dll at runtime.
+set(FNC_LSFG_DIR "" CACHE PATH "lsfg-vk-android source, for frame generation")
+if(ANDROID AND FNC_LSFG_DIR)
+    set(VOLK_STATIC_DEFINES VK_USE_PLATFORM_ANDROID_KHR)
+    add_subdirectory(${FNC_LSFG_DIR}/thirdparty/volk ${CMAKE_BINARY_DIR}/lsfg/volk EXCLUDE_FROM_ALL)
+    add_subdirectory(${FNC_LSFG_DIR}/thirdparty/dxbc ${CMAKE_BINARY_DIR}/lsfg/dxbc EXCLUDE_FROM_ALL)
+    add_subdirectory(${FNC_LSFG_DIR}/thirdparty/pe-parse/pe-parser-library
+        ${CMAKE_BINARY_DIR}/lsfg/pe-parse EXCLUDE_FROM_ALL)
+    add_subdirectory(${FNC_LSFG_DIR}/framegen ${CMAKE_BINARY_DIR}/lsfg/framegen EXCLUDE_FROM_ALL)
+    target_compile_definitions(lsfg-vk-framegen PRIVATE VK_USE_PLATFORM_ANDROID_KHR)
+    target_sources(fnc PRIVATE
+        src/fnc_framegen.cpp
+        ${FNC_LSFG_DIR}/src/extract/extract.cpp
+        ${FNC_LSFG_DIR}/src/extract/trans.cpp)
+    # The stand-in config header first, ahead of lsfg-vk's own.
+    target_include_directories(fnc PRIVATE src/lsfg_shim ${FNC_LSFG_DIR}/include)
+    target_link_libraries(fnc PRIVATE lsfg-vk-framegen dxbc pe-parse)
+    target_compile_definitions(fnc PRIVATE FNC_FRAMEGEN=1)
+endif()
 # Adds the SDK's app entry point and copies the SDK's DLLs next to the exe.
 rexglue_configure_target(fnc)
 

@@ -30,6 +30,7 @@ import java.nio.channels.FileChannel;
 public class LauncherActivity extends Activity {
     private static final int REQUEST_PICK_ISO = 1;
     private static final int REQUEST_PICK_DRIVER = 2;
+    private static final int REQUEST_PICK_LOSSLESS = 3;
     // The values the game accepts (see FNCReborn.toml).
     private static final int[] FRAME_RATES = {30, 40, 50, 60, 120};
     private static final int[] SCALES = {1, 2};
@@ -68,6 +69,8 @@ public class LauncherActivity extends Activity {
     private Button cancelButton;
     private Button driverButton;
     private Button systemDriverButton;
+    private TextView losslessStatus;
+    private Button losslessRemoveButton;
     private Ui.Row frameRateButton;
     private Ui.Row resolutionButton;
     private Ui.Row queuedFramesButton;
@@ -183,6 +186,21 @@ public class LauncherActivity extends Activity {
             refresh();
         });
 
+        Ui.section(this, column, "Frame generation");
+        losslessStatus = Ui.text(this, "", 14, Ui.MUTED);
+        losslessStatus.setLineSpacing(0, 1.15f);
+        LinearLayout.LayoutParams losslessParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        losslessParams.bottomMargin = Ui.dp(this, 8);
+        column.addView(losslessStatus, losslessParams);
+        Ui.button(this, column, "Import Lossless.dll", false,
+                v -> pickFile(REQUEST_PICK_LOSSLESS));
+        losslessRemoveButton = Ui.button(this, column, "Remove Lossless.dll", false, v -> {
+            FrameGeneration.remove(this);
+            message = "";
+            refresh();
+        });
+
         Ui.section(this, column, "Diagnostics");
         audioDumpButton = Ui.row(this, column, "Record game audio",
                 v -> cycle(GameSettings.AUDIO_DUMP_SECONDS, AUDIO_DUMP_SECONDS));
@@ -291,6 +309,14 @@ public class LauncherActivity extends Activity {
                 audioBufferButton, turnipButton, audioDumpButton, profileButton}) {
             row.setEnabled(!installing);
         }
+        boolean lossless = FrameGeneration.hasDll(this);
+        losslessStatus.setText(lossless
+                ? "Lossless.dll imported. Frame generation is being built; for now the game "
+                        + "only checks that the shaders can be read from it (see the log)."
+                : "Frame generation uses Lossless Scaling's algorithm (lsfg-vk). Import "
+                        + "Lossless.dll from your own copy of Lossless Scaling (Steam); "
+                        + "FNC Reborn doesn't include it.");
+        losslessRemoveButton.setVisibility(lossless && !installing ? View.VISIBLE : View.GONE);
         driverButton.setVisibility(!installing ? View.VISIBLE : View.GONE);
         systemDriverButton.setVisibility(!installing && driver != null ? View.VISIBLE : View.GONE);
         if (installed && !installing) {
@@ -326,6 +352,16 @@ public class LauncherActivity extends Activity {
         }
         if (requestCode == REQUEST_PICK_DRIVER) {
             installDriver(data.getData());
+            return;
+        }
+        if (requestCode == REQUEST_PICK_LOSSLESS) {
+            try {
+                FrameGeneration.importDll(this, data.getData());
+                message = "Lossless.dll imported.";
+            } catch (IOException e) {
+                message = e.getMessage() != null ? e.getMessage() : e.toString();
+            }
+            refresh();
             return;
         }
         if (requestCode != REQUEST_PICK_ISO) {

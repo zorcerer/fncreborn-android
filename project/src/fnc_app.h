@@ -19,6 +19,11 @@ REXCVAR_DECLARE(bool, fnc_achievement_toasts);  // src/fnc_fps_overlay.cpp
 namespace fnc_prof {
 void Start(const void* func_mappings);  // src/fnc_sampler.cpp
 }
+#if defined(FNC_FRAMEGEN)
+namespace fnc_framegen {
+void Start();  // src/fnc_framegen.cpp (frame generation with lsfg-vk)
+}
+#endif
 namespace fnc_perf {
 void Start();  // src/fnc_perf_log.cpp ([FNC-PERF] lines in the log)
 }
@@ -54,6 +59,9 @@ class FncApp : public rex::ReXApp {
     // FNCReborn.exe.
     fnc_prof::Start(PPCImageConfig.func_mappings);
     fnc_perf::Start();
+#if defined(FNC_FRAMEGEN)
+    fnc_framegen::Start();
+#endif
   }
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
     if (window()) window()->SetTitle("FNC Reborn");
