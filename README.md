@@ -187,6 +187,7 @@ Whompay's sources it adds:
 | `patches/rexglue-sdk-frame-generation.patch` | Lets the app add frame generation (lsfg-vk) to the Vulkan presenter |
 | `patches/rexglue-sdk-android-idle-waits.patch` | Lets the main and GPU threads sleep while idle instead of spinning |
 | `patches/rexglue-sdk-early-submission.patch` | Experimental: hands work to the GPU in smaller parts (launcher: GPU submission) |
+| `patches/rexglue-sdk-vulkan-message-limit.patch` | Stops drivers that repeat a message every draw from flooding the log |
 | `project/src/fnc_android_jni.cpp` | What the app reads from the game, such as the frame rate |
 | `project/src/fnc_perf_log.cpp`, `fnc_profiler_posix.cpp` | Performance log and profiler for Linux and Android |
 | `scripts/*.sh` | The Linux and Android build scripts |

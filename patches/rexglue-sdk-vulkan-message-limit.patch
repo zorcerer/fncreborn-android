@@ -1,0 +1,44 @@
+# Logs each distinct Vulkan debug message 10 times, then every 10000th with a
+# count. Qualcomm's stock driver sends a performance hint for every draw,
+# which filled logs with hundreds of megabytes and cost frame time.
+--- a/src/ui/vulkan/vulkan_instance.cpp
++++ b/src/ui/vulkan/vulkan_instance.cpp
+@@ -10,6 +10,8 @@
+  */
+ 
+ #include <sstream>
++#include <string_view>
++#include <mutex>
+ #include <string>
+ #include <unordered_map>
+ #include <utility>
+@@ -605,7 +607,29 @@
+     VkDebugUtilsMessageSeverityFlagBitsEXT message_severity,
+     VkDebugUtilsMessageTypeFlagsEXT message_types,
+     const VkDebugUtilsMessengerCallbackDataEXT* callback_data, [[maybe_unused]] void* user_data) {
++  // Some drivers repeat the same message for every draw (Qualcomm's stock
++  // driver sends its performance hints this way), which filled logs with
++  // hundreds of megabytes and cost frame time. Each distinct message is
++  // logged 10 times, then once every 10000 times with the count.
++  uint64_t repeats;
++  {
++    static std::mutex repeats_mutex;
++    static std::unordered_map<size_t, uint64_t> repeats_by_message;
++    size_t key = std::hash<std::string_view>()(
++        callback_data->pMessage ? std::string_view(callback_data->pMessage) : std::string_view());
++    key ^= size_t(uint32_t(callback_data->messageIdNumber)) * 0x9E3779B97F4A7C15ull;
++    std::lock_guard<std::mutex> lock(repeats_mutex);
++    repeats = ++repeats_by_message[key];
++  }
++  if (repeats > 10 && repeats % 10000 != 0) {
++    return VK_FALSE;
++  }
+   std::ostringstream log_str;
++  if (repeats > 10) {
++    log_str << "[repeated " << repeats << " times] ";
++  } else if (repeats == 10) {
++    log_str << "[logged 10 times, now only every 10000th] ";
++  }
+ 
+   log_str << "Vulkan " << vk::to_string(vk::DebugUtilsMessageSeverityFlagBitsEXT(message_severity))
+           << " (" << vk::to_string(vk::DebugUtilsMessageTypeFlagsEXT(message_types)) << ", ID "

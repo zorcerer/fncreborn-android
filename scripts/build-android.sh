@@ -66,6 +66,10 @@ if git -C "$SDK_SRC" apply --check "$ROOT/patches/rexglue-sdk-early-submission.p
     step "Applying patches/rexglue-sdk-early-submission.patch"
     git -C "$SDK_SRC" apply "$ROOT/patches/rexglue-sdk-early-submission.patch"
 fi
+if git -C "$SDK_SRC" apply --check "$ROOT/patches/rexglue-sdk-vulkan-message-limit.patch" 2>/dev/null; then
+    step "Applying patches/rexglue-sdk-vulkan-message-limit.patch"
+    git -C "$SDK_SRC" apply "$ROOT/patches/rexglue-sdk-vulkan-message-limit.patch"
+fi
 
 if [ ! -f "$ADRENOTOOLS/CMakeLists.txt" ]; then
     step "Fetching libadrenotools"
