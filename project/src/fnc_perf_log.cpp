@@ -22,6 +22,7 @@ REXCVAR_DEFINE_INT32(fnc_perf_log, FNC_PERF_LOG_DEFAULT, "Game",
 #if defined(__linux__)
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -148,6 +149,61 @@ std::string DeviceClocks() {
   return text;
 }
 
+// Temperatures: the hottest CPU and GPU thermal zones and the battery, in
+// degrees Celsius. Zones are found once by their type; any that Android
+// doesn't let the app read are left out.
+std::string DeviceTemperatures() {
+  static const auto zones = [] {
+    std::vector<std::pair<bool, std::string>> found;  // is_gpu, temp path
+    for (int zone = 0; zone < 128; ++zone) {
+      char path[96];
+      std::snprintf(path, sizeof(path), "/sys/class/thermal/thermal_zone%d/type", zone);
+      std::FILE* file = std::fopen(path, "r");
+      if (!file) {
+        continue;
+      }
+      char type[64] = {};
+      bool read = std::fgets(type, sizeof(type), file) != nullptr;
+      std::fclose(file);
+      if (!read) {
+        continue;
+      }
+      std::string name(type);
+      for (char& c : name) {
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+      }
+      bool cpu = name.rfind("cpu", 0) == 0 || name.find("cpuss") != std::string::npos;
+      bool gpu = name.rfind("gpu", 0) == 0 || name.find("gpuss") != std::string::npos;
+      if (cpu || gpu) {
+        std::snprintf(path, sizeof(path), "/sys/class/thermal/thermal_zone%d/temp", zone);
+        found.emplace_back(gpu, path);
+      }
+    }
+    return found;
+  }();
+  double hottest[2] = {-1, -1};  // cpu, gpu
+  for (const auto& [is_gpu, path] : zones) {
+    long long raw = ReadNumber(path.c_str());
+    // Millidegrees on most devices, degrees on a few; unused zones report 0.
+    double celsius = raw > 1000 ? raw / 1000.0 : double(raw);
+    if (celsius > 0 && celsius < 150 && celsius > hottest[is_gpu]) {
+      hottest[is_gpu] = celsius;
+    }
+  }
+  std::string text;
+  const char* names[2] = {"cpu", "gpu"};
+  for (int i = 0; i < 2; ++i) {
+    if (hottest[i] >= 0) {
+      text += fmt::format("{}{} {:.0f}°C", text.empty() ? "" : ", ", names[i], hottest[i]);
+    }
+  }
+  long long battery = ReadNumber("/sys/class/power_supply/battery/temp");  // tenths
+  if (battery > 0 && battery < 1000) {
+    text += fmt::format("{}battery {:.0f}°C", text.empty() ? "" : ", ", battery / 10.0);
+  }
+  return text;
+}
+
 void Run(int interval_seconds) {
   const double ticks_per_second = double(sysconf(_SC_CLK_TCK));
   std::unordered_map<std::string, uint64_t> last_ticks;  // by thread id
@@ -234,6 +290,10 @@ void Run(int interval_seconds) {
     }
     REXLOG_INFO("[FNC-PERF] {}", text);
     std::string clocks = DeviceClocks();
+    std::string temperatures = DeviceTemperatures();
+    if (!temperatures.empty()) {
+      clocks += (clocks.empty() ? "temperatures " : " | temperatures ") + temperatures;
+    }
     if (!clocks.empty()) {
       REXLOG_INFO("[FNC-PERF] clocks: {}", clocks);
     }
