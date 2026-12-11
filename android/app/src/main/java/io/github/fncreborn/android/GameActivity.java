@@ -30,6 +30,9 @@ public class GameActivity extends SDLActivity {
     /** Frames the game has presented so far, or -1 before its renderer is up (libmain.so). */
     private static native long nativeSwapCount();
 
+    /** Writes the profile in recording builds (FNC_PGO=generate); a no-op otherwise. */
+    private static native void nativeWriteProfile();
+
     /** Connects the touch controls' virtual pad; false until the game's input is up. */
     private static native boolean nativeTouchPadAttach();
 
@@ -293,6 +296,11 @@ public class GameActivity extends SDLActivity {
     protected void onPause() {
         if (performanceHints != null) {
             performanceHints.stop();
+        }
+        try {
+            nativeWriteProfile();
+        } catch (UnsatisfiedLinkError e) {
+            // The game library is not loaded.
         }
         super.onPause();
     }

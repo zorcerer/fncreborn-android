@@ -23,6 +23,8 @@ ADRENOTOOLS="$BUILD/libadrenotools"
 ADRENOTOOLS_REPO="https://github.com/bylaws/libadrenotools.git"
 ADRENOTOOLS_COMMIT="8fae8ce254dfc1344527e05301e43f37dea2df80"
 VARIANT="${1:-debug}"
+# Profile-guided optimization of the game code: FNC_PGO=generate for a
+# recording build, or FNC_PGO=use FNC_PGO_PROFILE=<merged .profdata>.
 JOBS="${JOBS:-$(nproc)}"
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -71,6 +73,7 @@ step "Building the game library"
 cmake -S "$ROOT/project" -B "$BUILD/game-android-arm64" "${toolchain[@]}" \
     -DCMAKE_PREFIX_PATH="$SDK_INSTALL" -DCMAKE_FIND_ROOT_PATH="$SDK_INSTALL" \
     -DFNC_GENERATED_DIR="$BUILD/generated" -DFNC_ENABLE_FSR1=ON \
+    -DFNC_PGO="${FNC_PGO:-}" -DFNC_PGO_PROFILE="${FNC_PGO_PROFILE:-}" \
     > "$BUILD/game-android-configure.log"
 cmake --build "$BUILD/game-android-arm64" -j "$JOBS"
 

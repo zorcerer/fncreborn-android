@@ -19,6 +19,9 @@ REXCVAR_DECLARE(bool, fnc_achievement_toasts);  // src/fnc_fps_overlay.cpp
 namespace fnc_prof {
 void Start(const void* func_mappings);  // src/fnc_sampler.cpp
 }
+namespace fnc_pgo {
+void Start();  // src/fnc_pgo.cpp (profile-guided optimization recording)
+}
 namespace fnc_perf {
 void Start();  // src/fnc_perf_log.cpp ([FNC-PERF] lines in the log)
 }
@@ -45,6 +48,7 @@ class FncApp : public rex::ReXApp {
     if (const char* info = std::getenv("FNC_APP_INFO")) {
       REXLOG_INFO("[FNC-APP] {}", info);
     }
+    fnc_pgo::Start();
   }
   // void OnPreSetup(rex::RuntimeConfig& config) override {}
   // void OnLoadXexImage(std::string& xex_image) override {}
