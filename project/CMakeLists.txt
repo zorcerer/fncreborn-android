@@ -31,6 +31,27 @@ if(WIN32)
     list(APPEND FNC_RECOMP_OPTIONS -fasync-exceptions)
 endif()
 list(APPEND FNC_RECOMP_OPTIONS -gline-tables-only)
+
+# Profile-guided optimization (Clang). FNC_PGO=generate builds a recording
+# build that writes profiles to FNCReborn/pgo while the game runs;
+# FNC_PGO=use with FNC_PGO_PROFILE (merged with llvm-profdata) optimizes the
+# game code and the app's own code for the paths that recording found hot.
+set(FNC_PGO "" CACHE STRING "Profile-guided optimization: empty, generate or use")
+set(FNC_PGO_PROFILE "" CACHE FILEPATH "Merged .profdata file for FNC_PGO=use")
+set(FNC_PGO_OPTIONS "")
+if(FNC_PGO STREQUAL "generate")
+    set(FNC_PGO_OPTIONS -fprofile-generate)
+elseif(FNC_PGO STREQUAL "use")
+    if(NOT EXISTS "${FNC_PGO_PROFILE}")
+        message(FATAL_ERROR "FNC_PGO=use needs FNC_PGO_PROFILE, a merged .profdata file")
+    endif()
+    # Code that changed since the recording keeps its plain optimization.
+    set(FNC_PGO_OPTIONS -fprofile-use=${FNC_PGO_PROFILE} -Wno-profile-instr-out-of-date
+        -Wno-profile-instr-unprofiled -Wno-backend-plugin)
+elseif(NOT FNC_PGO STREQUAL "")
+    message(FATAL_ERROR "FNC_PGO must be empty, generate or use")
+endif()
+list(APPEND FNC_RECOMP_OPTIONS ${FNC_PGO_OPTIONS})
 set_source_files_properties(${GENERATED_SOURCES} PROPERTIES COMPILE_OPTIONS "${FNC_RECOMP_OPTIONS}")
 
 add_library(fnc_recomp OBJECT ${GENERATED_SOURCES})
@@ -50,6 +71,7 @@ set(FNC_SOURCES
     src/main.cpp
     src/fnc_hooks.cpp
     src/fnc_dlc.cpp
+    src/fnc_pgo.cpp
     src/fnc_sampler.cpp
     src/fnc_fps_overlay.cpp
     src/fnc_perf_log.cpp
@@ -102,6 +124,14 @@ if(ANDROID AND FNC_LSFG_DIR)
     target_link_libraries(fnc PRIVATE lsfg-vk-framegen dxbc pe-parse)
     target_compile_definitions(fnc PRIVATE FNC_FRAMEGEN=1)
 endif()
+if(FNC_PGO_OPTIONS)
+    target_compile_options(fnc PRIVATE ${FNC_PGO_OPTIONS})
+    target_link_options(fnc PRIVATE ${FNC_PGO_OPTIONS})
+endif()
+if(FNC_PGO STREQUAL "generate")
+    target_compile_definitions(fnc PRIVATE FNC_PGO_GENERATE=1)
+endif()
+
 # Adds the SDK's app entry point and copies the SDK's DLLs next to the exe.
 rexglue_configure_target(fnc)
 

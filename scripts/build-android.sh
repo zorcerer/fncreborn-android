@@ -28,6 +28,8 @@ LSFG="$BUILD/lsfg-vk-android"
 LSFG_REPO="https://github.com/GameNative/lsfg-vk-android.git"
 LSFG_COMMIT="437208aad4296629bc5ebd98570f932c612a69fa"
 VARIANT="${1:-debug}"
+# Profile-guided optimization of the game code: FNC_PGO=generate for a
+# recording build, or FNC_PGO=use FNC_PGO_PROFILE=<merged .profdata>.
 JOBS="${JOBS:-$(nproc)}"
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -92,6 +94,7 @@ cmake -S "$ROOT/project" -B "$BUILD/game-android-arm64" "${toolchain[@]}" \
     -DCMAKE_PREFIX_PATH="$SDK_INSTALL" -DCMAKE_FIND_ROOT_PATH="$SDK_INSTALL" \
     -DFNC_GENERATED_DIR="$BUILD/generated" -DFNC_ENABLE_FSR1=ON \
     -DFNC_LSFG_DIR="$LSFG" \
+    -DFNC_PGO="${FNC_PGO:-}" -DFNC_PGO_PROFILE="${FNC_PGO_PROFILE:-}" \
     > "$BUILD/game-android-configure.log"
 cmake --build "$BUILD/game-android-arm64" -j "$JOBS"
 

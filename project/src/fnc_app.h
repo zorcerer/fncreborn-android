@@ -27,6 +27,9 @@ void Start();  // src/fnc_framegen.cpp (frame generation with lsfg-vk)
 namespace fnc_dlc {
 void InstallPending();  // src/fnc_dlc.cpp (the player's own DLC packages)
 }
+namespace fnc_pgo {
+void Start();  // src/fnc_pgo.cpp (profile-guided optimization recording)
+}
 namespace fnc_perf {
 void Start();  // src/fnc_perf_log.cpp ([FNC-PERF] lines in the log)
 }
@@ -58,6 +61,7 @@ class FncApp : public rex::ReXApp {
     // FIFO presentation, chosen when the swapchain is created.
     fnc_framegen::Start();
 #endif
+    fnc_pgo::Start();
   }
   // void OnPreSetup(rex::RuntimeConfig& config) override {}
   // void OnLoadXexImage(std::string& xex_image) override {}
