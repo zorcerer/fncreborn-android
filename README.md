@@ -157,6 +157,19 @@ unless you want to experiment. The game's fight logic was made for 30 updates
 per second; above that it runs more often, and knockouts happen noticeably
 more often than they should.
 
+### DLC
+
+DLC fighters come from your own Xbox 360 content packages: the `LIVE` or
+`PIRS` files of Fight Night Champion's DLC, copied from your console or its
+hard drive (for example with a USB drive or a tool such as Velocity). FNC
+Reborn doesn't include or download DLC.
+
+Use **Install DLC package** in the launcher. The package is copied into the
+`FNCReborn/dlc` folder and installed when the game next starts; you can also
+put packages in that folder yourself. The log says what happened to each
+package (`[FNC-DLC]` lines), and packages that could not be installed stay in
+the folder with `.not-installed` added to their name.
+
 ## How it works
 
 This repository is FNC Reborn with an Android build added. On top of

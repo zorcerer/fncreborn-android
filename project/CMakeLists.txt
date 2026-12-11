@@ -49,6 +49,7 @@ target_compile_options(fnc_recomp PRIVATE ${FNC_RECOMP_OPTIONS})
 set(FNC_SOURCES
     src/main.cpp
     src/fnc_hooks.cpp
+    src/fnc_dlc.cpp
     src/fnc_sampler.cpp
     src/fnc_fps_overlay.cpp
     src/fnc_perf_log.cpp
