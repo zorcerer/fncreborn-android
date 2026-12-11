@@ -31,6 +31,7 @@ public class LauncherActivity extends Activity {
     private static final int REQUEST_PICK_ISO = 1;
     private static final int REQUEST_PICK_DRIVER = 2;
     private static final int REQUEST_PICK_LOSSLESS = 3;
+    private static final int REQUEST_PICK_DLC = 4;
     // The values the game accepts (see FNCReborn.toml).
     private static final int[] FRAME_RATES = {30, 40, 50, 60, 120};
     private static final int[] SCALES = {1, 2};
@@ -78,6 +79,9 @@ public class LauncherActivity extends Activity {
     private Ui.Row frameGenerationButton;
     private Ui.Row frameGenerationModeButton;
     private Ui.Row frameGenerationFlowButton;
+    private TextView dlcStatus;
+    private Button dlcRemoveButton;
+    private boolean dlcCopying;
     private Ui.Row frameRateButton;
     private Ui.Row resolutionButton;
     private Ui.Row queuedFramesButton;
@@ -223,6 +227,20 @@ public class LauncherActivity extends Activity {
             refresh();
         });
 
+        Ui.section(this, column, "DLC");
+        dlcStatus = Ui.text(this, "", 14, Ui.MUTED);
+        dlcStatus.setLineSpacing(0, 1.15f);
+        LinearLayout.LayoutParams dlcParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlcParams.bottomMargin = Ui.dp(this, 8);
+        column.addView(dlcStatus, dlcParams);
+        Ui.button(this, column, "Install DLC package", false, v -> pickFile(REQUEST_PICK_DLC));
+        dlcRemoveButton = Ui.button(this, column, "Remove all DLC", false, v -> {
+            Dlc.removeAll(this);
+            message = "";
+            refresh();
+        });
+
         Ui.section(this, column, "Diagnostics");
         audioDumpButton = Ui.row(this, column, "Record game audio",
                 v -> cycle(GameSettings.AUDIO_DUMP_SECONDS, AUDIO_DUMP_SECONDS));
@@ -362,6 +380,32 @@ public class LauncherActivity extends Activity {
         frameGenerationModeButton.setVisibility(frameGenerationOn ? View.VISIBLE : View.GONE);
         frameGenerationFlowButton.setVisibility(frameGenerationOn ? View.VISIBLE : View.GONE);
         losslessRemoveButton.setVisibility(lossless && !installing ? View.VISIBLE : View.GONE);
+        java.util.List<String> dlc = Dlc.installed(this);
+        int[] dlcQueue = Dlc.pendingAndFailed(this);
+        StringBuilder dlcText = new StringBuilder();
+        if (dlcCopying) {
+            dlcText.append("Copying the package…");
+        } else if (dlc.isEmpty() && dlcQueue[0] == 0) {
+            dlcText.append("Install DLC from your own Xbox 360 content packages (LIVE or PIRS "
+                    + "files). FNC Reborn doesn't include or download DLC.");
+        } else {
+            for (String name : dlc) {
+                dlcText.append(dlcText.length() > 0 ? "\n" : "").append("• ").append(name);
+            }
+            if (dlcQueue[0] > 0) {
+                dlcText.append(dlcText.length() > 0 ? "\n" : "").append(dlcQueue[0])
+                        .append(dlcQueue[0] == 1 ? " package" : " packages")
+                        .append(" installed at the next game start");
+            }
+        }
+        if (dlcQueue[1] > 0) {
+            dlcText.append("\n").append(dlcQueue[1])
+                    .append(dlcQueue[1] == 1 ? " package" : " packages")
+                    .append(" could not be installed (see FNCReborn.log)");
+        }
+        dlcStatus.setText(dlcText);
+        dlcRemoveButton.setVisibility(!dlc.isEmpty() || dlcQueue[0] > 0 || dlcQueue[1] > 0
+                ? View.VISIBLE : View.GONE);
         driverButton.setVisibility(!installing ? View.VISIBLE : View.GONE);
         systemDriverButton.setVisibility(!installing && driver != null ? View.VISIBLE : View.GONE);
         if (installed && !installing) {
@@ -393,6 +437,27 @@ public class LauncherActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        if (requestCode == REQUEST_PICK_DLC) {
+            final Uri dlcPackage = data.getData();
+            dlcCopying = true;
+            message = "";
+            refresh();
+            new Thread(() -> {
+                String result = "DLC package added; it's installed when the game next starts.";
+                try {
+                    Dlc.queue(this, dlcPackage);
+                } catch (IOException | RuntimeException e) {
+                    result = e.getMessage() != null ? e.getMessage() : e.toString();
+                }
+                final String done = result;
+                handler.post(() -> {
+                    dlcCopying = false;
+                    message = done;
+                    refresh();
+                });
+            }, "DlcCopy").start();
             return;
         }
         if (requestCode == REQUEST_PICK_DRIVER) {
