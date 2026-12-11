@@ -1,0 +1,38 @@
+# Experimental: fnc_submit_every_draws also submits to the GPU every N draws
+# (0 = off), so the GPU starts on long runs of draws while the rest are
+# still recorded. Set from the launcher; may cause graphics glitches.
+--- a/src/graphics/vulkan/command_processor.cpp
++++ b/src/graphics/vulkan/command_processor.cpp
+@@ -86,6 +86,13 @@
+ REXCVAR_DEFINE_BOOL(vulkan_submit_on_primary_buffer_end, true, "GPU/Vulkan",
+                     "Submit command buffer when PM4 primary buffer ends")
+     .lifecycle(rex::cvar::Lifecycle::kHotReload);
++REXCVAR_DEFINE_INT32(fnc_submit_every_draws, 0, "GPU/Vulkan",
++                     "Experimental: also submit to the GPU every this many draws (0 = off), so "
++                     "it starts sooner; may cause graphics glitches");
++namespace {
++// Draws since the last early submission (GPU command processor thread only).
++uint32_t fnc_draws_since_submission = 0;
++}  // namespace
+ 
+ REXCVAR_DEFINE_BOOL(vulkan_dynamic_rendering, true, "GPU/Vulkan",
+                     "Use VK_KHR_dynamic_rendering for Vulkan GPU emulation when supported by the "
+@@ -4352,6 +4359,18 @@
+     }
+   }
+ 
++  // Early submission (experimental): hand long runs of draws to the GPU in
++  // parts, so it starts on the first ones while the rest are recorded,
++  // instead of waiting for the end of the guest's command buffer. Each split
++  // also ends the render pass, which costs some memory traffic on tiled
++  // mobile GPUs.
++  int32_t submit_every_draws = REXCVAR_GET(fnc_submit_every_draws);
++  if (submit_every_draws > 0 && ++fnc_draws_since_submission >= uint32_t(submit_every_draws) &&
++      CanEndSubmissionImmediately()) {
++    fnc_draws_since_submission = 0;
++    EndSubmission(false);
++  }
++
+   return true;
+ }
+ 
