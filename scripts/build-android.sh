@@ -56,6 +56,10 @@ if git -C "$SDK_SRC" apply --check "$ROOT/patches/rexglue-sdk-frame-generation.p
     step "Applying patches/rexglue-sdk-frame-generation.patch"
     git -C "$SDK_SRC" apply "$ROOT/patches/rexglue-sdk-frame-generation.patch"
 fi
+if git -C "$SDK_SRC" apply --check "$ROOT/patches/rexglue-sdk-android-event-wait.patch" 2>/dev/null; then
+    step "Applying patches/rexglue-sdk-android-event-wait.patch"
+    git -C "$SDK_SRC" apply "$ROOT/patches/rexglue-sdk-android-event-wait.patch"
+fi
 
 if [ ! -f "$ADRENOTOOLS/CMakeLists.txt" ]; then
     step "Fetching libadrenotools"

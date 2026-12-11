@@ -1,0 +1,19 @@
+# Android: stops SDL_WaitEvent from waking itself up with poll sentinels, which
+# kept the main thread busy at 100% instead of sleeping until an event.
+--- a/src/ui/windowed_app_context_sdl.cpp
++++ b/src/ui/windowed_app_context_sdl.cpp
+@@ -54,6 +54,14 @@
+     REXLOG_ERROR("SDL_InitSubSystem(SDL_INIT_VIDEO) failed: {}", SDL_GetError());
+     return false;
+   }
++#if REX_PLATFORM_ANDROID
++  // On Android, SDL_WaitEvent pumps events with a poll sentinel each time
++  // round its wait loop, and pushing the sentinel wakes the loop again, so the
++  // main thread never sleeps (a big core at 100%, with the heat and clock
++  // limits that brings). The sentinel only serves SDL_PollEvent loops, which
++  // this app doesn't run.
++  SDL_SetEventEnabled(SDL_EVENT_POLL_SENTINEL, false);
++#endif
+   const char* video_driver_in_use = SDL_GetCurrentVideoDriver();
+   REXLOG_INFO("SDL video driver: {}", video_driver_in_use ? video_driver_in_use : "unknown");
+   uint32_t first = SDL_RegisterEvents(2);

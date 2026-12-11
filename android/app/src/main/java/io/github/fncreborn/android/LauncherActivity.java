@@ -137,7 +137,7 @@ public class LauncherActivity extends Activity {
                 v -> cycle(GameSettings.FRAMES_IN_FLIGHT, QUEUED_FRAMES));
         readbackButton = Ui.row(this, column, "Texture readback", v -> cycleReadback());
         fpsButton = Ui.row(this, column, "Frame rate counter", v -> {
-            GameActivity.setShowFps(this, !GameActivity.showFps(this));
+            GameActivity.setFpsCounter(this, (GameActivity.fpsCounter(this) + 1) % 3);
             refresh();
         });
         hintsButton = Ui.row(this, column, "Performance hints", v -> {
@@ -302,7 +302,10 @@ public class LauncherActivity extends Activity {
         queuedFramesButton.set(String.valueOf(queued), queued <= 1 ? "Least input lag"
                 : queued == 2 ? "Default" : "Smoothest, most input lag");
         readbackButton.set(READBACK_LABELS[readback()], READBACK_NOTES[readback()]);
-        fpsButton.set(GameActivity.showFps(this) ? "On" : "Off");
+        int fpsCounter = GameActivity.fpsCounter(this);
+        fpsButton.set(fpsCounter == GameActivity.FPS_STATS ? "With CPU, GPU and temperatures"
+                : fpsCounter == GameActivity.FPS_ONLY ? "On" : "Off",
+                fpsCounter == GameActivity.FPS_STATS ? "What the phone lets the app read" : null);
         touchVibrationButton.set(GameActivity.touchVibration(this) ? "On" : "Off",
                 "A short buzz when you press a touch button");
         hintsButton.set(PerformanceHints.enabled(this) ? "On" : "Off",
