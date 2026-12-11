@@ -1,6 +1,8 @@
 # Android: threads sleep while they have nothing to do instead of spinning.
 # - SDL_WaitEvent stops waking itself up with poll sentinels, which kept the
 #   main thread busy at 100%.
+# - The Vulkan pipeline storage reports what it loaded (stutter at scene
+#   changes means every pipeline is created during play).
 # - The GPU thread blocks on its write pointer event after 16 spins instead
 #   of 500 when it runs out of commands.
 --- a/src/ui/windowed_app_context_sdl.cpp
