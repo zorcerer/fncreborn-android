@@ -19,6 +19,17 @@ REXCVAR_DECLARE(bool, fnc_achievement_toasts);  // src/fnc_fps_overlay.cpp
 namespace fnc_prof {
 void Start(const void* func_mappings);  // src/fnc_sampler.cpp
 }
+#if defined(FNC_FRAMEGEN)
+namespace fnc_framegen {
+void Start();  // src/fnc_framegen.cpp (frame generation with lsfg-vk)
+}
+#endif
+namespace fnc_dlc {
+void InstallPending();  // src/fnc_dlc.cpp (the player's own DLC packages)
+}
+namespace fnc_pgo {
+void Start();  // src/fnc_pgo.cpp (profile-guided optimization recording)
+}
 namespace fnc_perf {
 void Start();  // src/fnc_perf_log.cpp ([FNC-PERF] lines in the log)
 }
@@ -45,6 +56,12 @@ class FncApp : public rex::ReXApp {
     if (const char* info = std::getenv("FNC_APP_INFO")) {
       REXLOG_INFO("[FNC-APP] {}", info);
     }
+#if defined(FNC_FRAMEGEN)
+    // Before the presenter connects to the window: frame generation needs
+    // FIFO presentation, chosen when the swapchain is created.
+    fnc_framegen::Start();
+#endif
+    fnc_pgo::Start();
   }
   // void OnPreSetup(rex::RuntimeConfig& config) override {}
   // void OnLoadXexImage(std::string& xex_image) override {}
@@ -54,6 +71,8 @@ class FncApp : public rex::ReXApp {
     // FNCReborn.exe.
     fnc_prof::Start(PPCImageConfig.func_mappings);
     fnc_perf::Start();
+    // The game is loaded and has not looked for content yet.
+    fnc_dlc::InstallPending();
   }
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
     if (window()) window()->SetTitle("FNC Reborn");

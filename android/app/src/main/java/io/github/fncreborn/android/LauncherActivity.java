@@ -30,12 +30,20 @@ import java.nio.channels.FileChannel;
 public class LauncherActivity extends Activity {
     private static final int REQUEST_PICK_ISO = 1;
     private static final int REQUEST_PICK_DRIVER = 2;
+    private static final int REQUEST_PICK_LOSSLESS = 3;
+    private static final int REQUEST_PICK_DLC = 4;
     // The values the game accepts (see FNCReborn.toml).
     private static final int[] FRAME_RATES = {30, 40, 50, 60, 120};
     private static final int[] SCALES = {1, 2};
+    // Frames generated between two game frames: off, 2x, 3x.
+    private static final int[] FRAME_GENERATION_MODES = {0, 1, 2};
+    // lsfg-vk flow scale in percent; 70 is the default.
+    private static final int[] FRAME_GENERATION_FLOWS = {70, 100, 50};
     // How many frames the game may prepare ahead of the GPU. The first entry is
     // what the game uses when the setting is absent.
     private static final int[] QUEUED_FRAMES = {2, 1, 3};
+    // GPU submission: 0 = normal; otherwise also every this many draws.
+    private static final int[] SUBMIT_EVERY_DRAWS = {0, 128};
     // Seconds of game audio to save as audio_dump.wav, for reports of bad sound.
     private static final int[] AUDIO_DUMP_SECONDS = {0, 30};
     // Audio device buffer in sample frames at 48 kHz; the first is the default.
@@ -68,9 +76,18 @@ public class LauncherActivity extends Activity {
     private Button cancelButton;
     private Button driverButton;
     private Button systemDriverButton;
+    private TextView losslessStatus;
+    private Button losslessRemoveButton;
+    private Ui.Row frameGenerationButton;
+    private Ui.Row frameGenerationModeButton;
+    private Ui.Row frameGenerationFlowButton;
+    private TextView dlcStatus;
+    private Button dlcRemoveButton;
+    private boolean dlcCopying;
     private Ui.Row frameRateButton;
     private Ui.Row resolutionButton;
     private Ui.Row queuedFramesButton;
+    private Ui.Row submissionButton;
     private Ui.Row upscalerButton;
     private Ui.Row readbackButton;
     private Ui.Row profileButton;
@@ -125,9 +142,11 @@ public class LauncherActivity extends Activity {
         upscalerButton = Ui.row(this, column, "Upscaling", v -> cycleUpscaler());
         queuedFramesButton = Ui.row(this, column, "Frames queued for the GPU",
                 v -> cycle(GameSettings.FRAMES_IN_FLIGHT, QUEUED_FRAMES));
+        submissionButton = Ui.row(this, column, "GPU submission",
+                v -> cycle(GameSettings.SUBMIT_EVERY_DRAWS, SUBMIT_EVERY_DRAWS));
         readbackButton = Ui.row(this, column, "Texture readback", v -> cycleReadback());
         fpsButton = Ui.row(this, column, "Frame rate counter", v -> {
-            GameActivity.setShowFps(this, !GameActivity.showFps(this));
+            GameActivity.setFpsCounter(this, (GameActivity.fpsCounter(this) + 1) % 3);
             refresh();
         });
         hintsButton = Ui.row(this, column, "Performance hints", v -> {
@@ -180,6 +199,50 @@ public class LauncherActivity extends Activity {
         turnipButton = Ui.row(this, column, "Turnip rendering", v -> {
             GpuDriver.setTurnipMode(this,
                     TURNIP_MODES[(turnipMode() + 1) % TURNIP_MODES.length][0]);
+            refresh();
+        });
+
+        Ui.section(this, column, "Frame generation");
+        losslessStatus = Ui.text(this, "", 14, Ui.MUTED);
+        losslessStatus.setLineSpacing(0, 1.15f);
+        LinearLayout.LayoutParams losslessParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        losslessParams.bottomMargin = Ui.dp(this, 8);
+        column.addView(losslessStatus, losslessParams);
+        Ui.button(this, column, "Import Lossless.dll", false,
+                v -> pickFile(REQUEST_PICK_LOSSLESS));
+        frameGenerationButton = Ui.row(this, column, "Frame generation",
+                v -> cycle(GameSettings.FRAME_GENERATION, FRAME_GENERATION_MODES));
+        frameGenerationModeButton = Ui.row(this, column, "Frame generation mode", v -> {
+            try {
+                GameSettings.setFlag(this, GameSettings.FRAME_GENERATION_PERFORMANCE,
+                        !GameSettings.getFlag(this, GameSettings.FRAME_GENERATION_PERFORMANCE,
+                                true));
+                message = "";
+            } catch (IOException e) {
+                message = e.getMessage() != null ? e.getMessage() : e.toString();
+            }
+            refresh();
+        });
+        frameGenerationFlowButton = Ui.row(this, column, "Flow scale",
+                v -> cycle(GameSettings.FRAME_GENERATION_FLOW, FRAME_GENERATION_FLOWS));
+        losslessRemoveButton = Ui.button(this, column, "Remove Lossless.dll", false, v -> {
+            FrameGeneration.remove(this);
+            message = "";
+            refresh();
+        });
+
+        Ui.section(this, column, "DLC");
+        dlcStatus = Ui.text(this, "", 14, Ui.MUTED);
+        dlcStatus.setLineSpacing(0, 1.15f);
+        LinearLayout.LayoutParams dlcParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlcParams.bottomMargin = Ui.dp(this, 8);
+        column.addView(dlcStatus, dlcParams);
+        Ui.button(this, column, "Install DLC package", false, v -> pickFile(REQUEST_PICK_DLC));
+        dlcRemoveButton = Ui.button(this, column, "Remove all DLC", false, v -> {
+            Dlc.removeAll(this);
+            message = "";
             refresh();
         });
 
@@ -262,7 +325,16 @@ public class LauncherActivity extends Activity {
         queuedFramesButton.set(String.valueOf(queued), queued <= 1 ? "Least input lag"
                 : queued == 2 ? "Default" : "Smoothest, most input lag");
         readbackButton.set(READBACK_LABELS[readback()], READBACK_NOTES[readback()]);
-        fpsButton.set(GameActivity.showFps(this) ? "On" : "Off");
+        boolean earlySubmission = GameSettings.get(this, GameSettings.SUBMIT_EVERY_DRAWS, 0) > 0;
+        submissionButton.set(earlySubmission ? "Early (experimental)" : "Normal",
+                earlySubmission
+                        ? "Starts GPU work sooner. Can be faster or slower depending on the "
+                                + "phone, and might break graphics; switch back if it does"
+                        : null);
+        int fpsCounter = GameActivity.fpsCounter(this);
+        fpsButton.set(fpsCounter == GameActivity.FPS_STATS ? "With CPU, GPU and temperatures"
+                : fpsCounter == GameActivity.FPS_ONLY ? "On" : "Off",
+                fpsCounter == GameActivity.FPS_STATS ? "What the phone lets the app read" : null);
         touchVibrationButton.set(GameActivity.touchVibration(this) ? "On" : "Off",
                 "A short buzz when you press a touch button");
         hintsButton.set(PerformanceHints.enabled(this) ? "On" : "Off",
@@ -286,11 +358,65 @@ public class LauncherActivity extends Activity {
         profileButton.set(GameSettings.getFlag(this, GameSettings.PROFILE, false) ? "On" : "Off",
                 "Writes timings to FNCReborn.log");
         for (View row : new View[] {frameRateButton, resolutionButton, upscalerButton,
-                queuedFramesButton, readbackButton, fpsButton, hintsButton, touchButton,
-                touchVibrationButton, audioDriverButton,
+                queuedFramesButton, submissionButton, readbackButton, fpsButton, hintsButton,
+                touchButton, touchVibrationButton, audioDriverButton, frameGenerationButton,
+                frameGenerationModeButton, frameGenerationFlowButton,
                 audioBufferButton, turnipButton, audioDumpButton, profileButton}) {
             row.setEnabled(!installing);
         }
+        boolean lossless = FrameGeneration.hasDll(this);
+        losslessStatus.setText(lossless
+                ? "Lossless.dll imported. Frame generation shows extra frames between the "
+                        + "game's own, with about a frame of extra input lag. Experimental; it "
+                        + "needs GPU headroom, so it can make slower phones worse."
+                : "Frame generation uses Lossless Scaling's algorithm (lsfg-vk). Import "
+                        + "Lossless.dll from your own copy of Lossless Scaling (Steam); "
+                        + "FNC Reborn doesn't include it.");
+        int generated = GameSettings.get(this, GameSettings.FRAME_GENERATION, 0);
+        int gameFps = GameSettings.get(this, GameSettings.FRAME_RATE, 30);
+        frameGenerationButton.set(generated <= 0 ? "Off"
+                        : (generated + 1) + "x (" + (gameFps * (generated + 1)) + " fps)",
+                generated > 0 ? "The display is asked for " + (gameFps * (generated + 1))
+                        + " Hz" : null);
+        frameGenerationButton.setVisibility(lossless ? View.VISIBLE : View.GONE);
+        boolean performance =
+                GameSettings.getFlag(this, GameSettings.FRAME_GENERATION_PERFORMANCE, true);
+        frameGenerationModeButton.set(performance ? "Performance" : "Quality",
+                performance ? "Lighter; more artifacts" : "Fewer artifacts; more GPU work");
+        int flow = GameSettings.get(this, GameSettings.FRAME_GENERATION_FLOW, 70);
+        frameGenerationFlowButton.set(flow + "%",
+                "Higher follows fast and blurred motion better; more GPU work");
+        boolean frameGenerationOn = lossless
+                && GameSettings.get(this, GameSettings.FRAME_GENERATION, 0) > 0;
+        frameGenerationModeButton.setVisibility(frameGenerationOn ? View.VISIBLE : View.GONE);
+        frameGenerationFlowButton.setVisibility(frameGenerationOn ? View.VISIBLE : View.GONE);
+        losslessRemoveButton.setVisibility(lossless && !installing ? View.VISIBLE : View.GONE);
+        java.util.List<String> dlc = Dlc.installed(this);
+        int[] dlcQueue = Dlc.pendingAndFailed(this);
+        StringBuilder dlcText = new StringBuilder();
+        if (dlcCopying) {
+            dlcText.append("Copying the package…");
+        } else if (dlc.isEmpty() && dlcQueue[0] == 0) {
+            dlcText.append("Install DLC from your own Xbox 360 content packages (LIVE or PIRS "
+                    + "files). FNC Reborn doesn't include or download DLC.");
+        } else {
+            for (String name : dlc) {
+                dlcText.append(dlcText.length() > 0 ? "\n" : "").append("• ").append(name);
+            }
+            if (dlcQueue[0] > 0) {
+                dlcText.append(dlcText.length() > 0 ? "\n" : "").append(dlcQueue[0])
+                        .append(dlcQueue[0] == 1 ? " package" : " packages")
+                        .append(" installed at the next game start");
+            }
+        }
+        if (dlcQueue[1] > 0) {
+            dlcText.append("\n").append(dlcQueue[1])
+                    .append(dlcQueue[1] == 1 ? " package" : " packages")
+                    .append(" could not be installed (see FNCReborn.log)");
+        }
+        dlcStatus.setText(dlcText);
+        dlcRemoveButton.setVisibility(!dlc.isEmpty() || dlcQueue[0] > 0 || dlcQueue[1] > 0
+                ? View.VISIBLE : View.GONE);
         driverButton.setVisibility(!installing ? View.VISIBLE : View.GONE);
         systemDriverButton.setVisibility(!installing && driver != null ? View.VISIBLE : View.GONE);
         if (installed && !installing) {
@@ -324,8 +450,39 @@ public class LauncherActivity extends Activity {
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
             return;
         }
+        if (requestCode == REQUEST_PICK_DLC) {
+            final Uri dlcPackage = data.getData();
+            dlcCopying = true;
+            message = "";
+            refresh();
+            new Thread(() -> {
+                String result = "DLC package added; it's installed when the game next starts.";
+                try {
+                    Dlc.queue(this, dlcPackage);
+                } catch (IOException | RuntimeException e) {
+                    result = e.getMessage() != null ? e.getMessage() : e.toString();
+                }
+                final String done = result;
+                handler.post(() -> {
+                    dlcCopying = false;
+                    message = done;
+                    refresh();
+                });
+            }, "DlcCopy").start();
+            return;
+        }
         if (requestCode == REQUEST_PICK_DRIVER) {
             installDriver(data.getData());
+            return;
+        }
+        if (requestCode == REQUEST_PICK_LOSSLESS) {
+            try {
+                FrameGeneration.importDll(this, data.getData());
+                message = "Lossless.dll imported.";
+            } catch (IOException e) {
+                message = e.getMessage() != null ? e.getMessage() : e.toString();
+            }
+            refresh();
             return;
         }
         if (requestCode != REQUEST_PICK_ISO) {

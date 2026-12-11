@@ -45,6 +45,17 @@ Sint16 TriggerAxis(jfloat value) {
 
 }  // namespace
 
+namespace fnc_pgo {
+void Write();  // src/fnc_pgo.cpp (profile-guided optimization recording)
+}
+
+// Called when the app goes to the background: recording builds write their
+// profile then, as Android may end the app without a clean exit.
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_fncreborn_android_GameActivity_nativeWriteProfile(JNIEnv*, jclass) {
+  fnc_pgo::Write();
+}
+
 extern "C" JNIEXPORT jlong JNICALL
 Java_io_github_fncreborn_android_GameActivity_nativeSwapCount(JNIEnv*, jclass) {
   // Frames the game has presented so far, or -1 before the GPU backend is up.

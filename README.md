@@ -157,6 +157,19 @@ unless you want to experiment. The game's fight logic was made for 30 updates
 per second; above that it runs more often, and knockouts happen noticeably
 more often than they should.
 
+### DLC
+
+DLC fighters come from your own Xbox 360 content packages: the `LIVE` or
+`PIRS` files of Fight Night Champion's DLC, copied from your console or its
+hard drive (for example with a USB drive or a tool such as Velocity). FNC
+Reborn doesn't include or download DLC.
+
+Use **Install DLC package** in the launcher. The package is copied into the
+`FNCReborn/dlc` folder and installed when the game next starts; you can also
+put packages in that folder yourself. The log says what happened to each
+package (`[FNC-DLC]` lines), and packages that could not be installed stay in
+the folder with `.not-installed` added to their name.
+
 ## How it works
 
 This repository is FNC Reborn with an Android build added. On top of
@@ -171,6 +184,10 @@ Whompay's sources it adds:
 | `patches/rexglue-sdk-fsr1.patch` | FSR 1 and CAS upscaling |
 | `patches/rexglue-sdk-utility-drives.patch` | Mounts the `cache:` and `scratch:` drives the game needs for instant replays |
 | `patches/rexglue-sdk-optional-vertex-stores.patch` | Runs on GPUs without `vertexPipelineStoresAndAtomics` (the stock Mali drivers) |
+| `patches/rexglue-sdk-frame-generation.patch` | Lets the app add frame generation (lsfg-vk) to the Vulkan presenter |
+| `patches/rexglue-sdk-android-idle-waits.patch` | Lets the main and GPU threads sleep while idle instead of spinning |
+| `patches/rexglue-sdk-early-submission.patch` | Experimental: hands work to the GPU in smaller parts (launcher: GPU submission) |
+| `patches/rexglue-sdk-vulkan-message-limit.patch` | Stops drivers that repeat a message every draw from flooding the log |
 | `project/src/fnc_android_jni.cpp` | What the app reads from the game, such as the frame rate |
 | `project/src/fnc_perf_log.cpp`, `fnc_profiler_posix.cpp` | Performance log and profiler for Linux and Android |
 | `scripts/*.sh` | The Linux and Android build scripts |

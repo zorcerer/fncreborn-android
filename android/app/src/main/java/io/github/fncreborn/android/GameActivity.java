@@ -30,6 +30,9 @@ public class GameActivity extends SDLActivity {
     /** Frames the game has presented so far, or -1 before its renderer is up (libmain.so). */
     private static native long nativeSwapCount();
 
+    /** Writes the profile in recording builds (FNC_PGO=generate); a no-op otherwise. */
+    private static native void nativeWriteProfile();
+
     /** Connects the touch controls' virtual pad; false until the game's input is up. */
     private static native boolean nativeTouchPadAttach();
 
@@ -43,17 +46,27 @@ public class GameActivity extends SDLActivity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private PerformanceHints performanceHints;
     private TextView fpsView;
+    private DeviceStats deviceStats;
     private long fpsLastCount = -1;
     private long fpsLastTime;
     private TouchControls touchControls;
 
-    static boolean showFps(Context context) {
-        return context.getSharedPreferences("ui", Context.MODE_PRIVATE).getBoolean("show_fps", false);
+    // Frame rate counter: off, the frame rate, or the frame rate with CPU and
+    // GPU load and temperatures.
+    static final int FPS_OFF = 0;
+    static final int FPS_ONLY = 1;
+    static final int FPS_STATS = 2;
+
+    static int fpsCounter(Context context) {
+        android.content.SharedPreferences prefs =
+                context.getSharedPreferences("ui", Context.MODE_PRIVATE);
+        // Earlier versions only had an on/off switch.
+        return prefs.getInt("fps_counter", prefs.getBoolean("show_fps", false) ? FPS_ONLY : FPS_OFF);
     }
 
-    static void setShowFps(Context context, boolean show) {
+    static void setFpsCounter(Context context, int mode) {
         context.getSharedPreferences("ui", Context.MODE_PRIVATE).edit()
-                .putBoolean("show_fps", show).apply();
+                .putInt("fps_counter", mode).apply();
     }
 
     /** SDL's Android audio driver: "" for SDL's choice (AAudio) or "openslES". */
@@ -107,6 +120,12 @@ public class GameActivity extends SDLActivity {
         try {
             Os.setenv("FNC_HOME", Storage.home(this).getAbsolutePath(), true);
             Os.setenv("FNC_GAME", Storage.gameFolder(this).getAbsolutePath(), true);
+            // The player's own Lossless.dll for frame generation (lsfg-vk).
+            if (FrameGeneration.hasDll(this)) {
+                Os.setenv("LSFG_DLL_PATH_UNIX", FrameGeneration.dll(this).getAbsolutePath(), true);
+            } else {
+                Os.unsetenv("LSFG_DLL_PATH_UNIX");
+            }
             // Written as the first [FNC-APP] line of FNCReborn.log.
             Os.setenv("FNC_APP_INFO", appInfo(), true);
             // A custom Vulkan driver installed from the launcher: the runtime
@@ -142,6 +161,7 @@ public class GameActivity extends SDLActivity {
             Log.e("FNCReborn", "Could not pass settings to the game", e);
         }
         super.onCreate(savedInstanceState);
+        requestFrameGenerationRefreshRate();
         if (PerformanceHints.enabled(this)) {
             performanceHints = PerformanceHints.create(this,
                     GameSettings.get(this, GameSettings.FRAME_RATE, 30), GameActivity::swapCount);
@@ -150,7 +170,10 @@ public class GameActivity extends SDLActivity {
         if (touch.equals(TOUCH_ON) || (touch.equals(TOUCH_AUTO) && !controllerConnected())) {
             addTouchControls();
         }
-        if (showFps(this)) {
+        if (fpsCounter(this) != FPS_OFF) {
+            if (fpsCounter(this) == FPS_STATS) {
+                deviceStats = new DeviceStats(this);
+            }
             addFpsView();
         }
     }
@@ -223,7 +246,8 @@ public class GameActivity extends SDLActivity {
         fpsView = new TextView(this);
         fpsView.setTextColor(Color.WHITE);
         fpsView.setShadowLayer(4, 1, 1, Color.BLACK);
-        fpsView.setTextSize(18);
+        // Smaller with the extra lines of stats.
+        fpsView.setTextSize(deviceStats != null ? 14 : 18);
         int pad = (int) (8 * getResources().getDisplayMetrics().density);
         fpsView.setPadding(pad, pad / 2, pad, pad / 2);
         addContentView(fpsView, new FrameLayout.LayoutParams(
@@ -245,12 +269,31 @@ public class GameActivity extends SDLActivity {
         }
         long now = SystemClock.elapsedRealtime();
         if (count >= 0 && fpsLastCount >= 0 && now > fpsLastTime) {
-            fpsView.setText(String.valueOf(Math.round((count - fpsLastCount) * 1000.0
-                    / (now - fpsLastTime))));
+            String fps = String.valueOf(Math.round((count - fpsLastCount) * 1000.0
+                    / (now - fpsLastTime)));
+            String stats = deviceStats != null ? deviceStats.text() : "";
+            fpsView.setText(stats.isEmpty() ? fps : fps + " fps\n" + stats);
         }
         fpsLastCount = count;
         fpsLastTime = now;
         handler.postDelayed(this::updateFps, FPS_INTERVAL_MS);
+    }
+
+    /**
+     * With frame generation on, the presenter shows the generated and the game
+     * frame a display refresh apart, so the display should refresh at
+     * (generated + 1) x the game's frame rate: 60 Hz for 2x at 30 fps.
+     */
+    private void requestFrameGenerationRefreshRate() {
+        int generated = GameSettings.get(this, GameSettings.FRAME_GENERATION, 0);
+        if (generated <= 0 || !FrameGeneration.hasDll(this)) {
+            return;
+        }
+        float rate = GameSettings.get(this, GameSettings.FRAME_RATE, 30) * (generated + 1);
+        android.view.WindowManager.LayoutParams params = getWindow().getAttributes();
+        params.preferredRefreshRate = rate;
+        getWindow().setAttributes(params);
+        Log.i("FNCReborn", "Frame generation: display refresh rate " + rate + " Hz requested");
     }
 
     /** App version, device, chip, Android version, GPU and GPU driver, for the log. */
@@ -293,6 +336,11 @@ public class GameActivity extends SDLActivity {
     protected void onPause() {
         if (performanceHints != null) {
             performanceHints.stop();
+        }
+        try {
+            nativeWriteProfile();
+        } catch (UnsatisfiedLinkError e) {
+            // The game library is not loaded.
         }
         super.onPause();
     }
