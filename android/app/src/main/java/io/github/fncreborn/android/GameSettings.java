@@ -18,6 +18,8 @@ final class GameSettings {
     static final String FRAME_RATE = "fnc_frame_rate";
     static final String RESOLUTION_SCALE = "resolution_scale";
     static final String FRAME_GENERATION = "fnc_frame_generation";
+    static final String FRAME_GENERATION_PERFORMANCE = "fnc_frame_generation_performance";
+    static final String FRAME_GENERATION_FLOW = "fnc_frame_generation_flow_scale";
     static final String FRAMES_IN_FLIGHT = "vulkan_frames_in_flight";
     static final String BUTTON_MAP = "pad_button_map";
     static final String PRESENT_EFFECT = "present_effect";

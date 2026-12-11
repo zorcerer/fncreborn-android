@@ -34,8 +34,9 @@ REXCVAR_DEFINE_INT32(fnc_frame_generation, 0, "Game",
                      "Lossless.dll): 0 = off, 1 = 2x, 2 = 3x");
 REXCVAR_DEFINE_BOOL(fnc_frame_generation_performance, true, "Game",
                     "lsfg-vk performance mode: lighter, slightly lower quality");
-REXCVAR_DEFINE_DOUBLE(fnc_frame_generation_flow_scale, 0.7, "Game",
-                      "lsfg-vk flow scale, 0.25 to 1.0: lower is lighter");
+REXCVAR_DEFINE_INT32(fnc_frame_generation_flow_scale, 70, "Game",
+                     "lsfg-vk flow scale in percent, 25 to 100: lower is lighter, higher follows "
+                     "blurred and fast motion better");
 
 namespace fnc_framegen {
 namespace {
@@ -204,10 +205,11 @@ void Start() {
   if (generated < 1 || generated > 2) {
     return;
   }
-  double flow_scale = REXCVAR_GET(fnc_frame_generation_flow_scale);
-  if (flow_scale < 0.25 || flow_scale > 1.0) {
-    flow_scale = 0.7;
+  int32_t flow_percent = REXCVAR_GET(fnc_frame_generation_flow_scale);
+  if (flow_percent < 25 || flow_percent > 100) {
+    flow_percent = 70;
   }
+  double flow_scale = flow_percent / 100.0;
   rex::ui::vulkan::SetVulkanFrameGenerator(std::make_shared<LsfgFrameGenerator>(
       uint32_t(generated), REXCVAR_GET(fnc_frame_generation_performance), float(flow_scale)));
   REXLOG_INFO("[FNC-FRAMEGEN] frame generation requested: {} generated frame(s) per game frame",

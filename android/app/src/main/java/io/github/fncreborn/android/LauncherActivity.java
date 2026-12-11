@@ -36,6 +36,8 @@ public class LauncherActivity extends Activity {
     private static final int[] SCALES = {1, 2};
     // Frames generated between two game frames: off, 2x, 3x.
     private static final int[] FRAME_GENERATION_MODES = {0, 1, 2};
+    // lsfg-vk flow scale in percent; 70 is the default.
+    private static final int[] FRAME_GENERATION_FLOWS = {70, 100, 50};
     // How many frames the game may prepare ahead of the GPU. The first entry is
     // what the game uses when the setting is absent.
     private static final int[] QUEUED_FRAMES = {2, 1, 3};
@@ -74,6 +76,8 @@ public class LauncherActivity extends Activity {
     private TextView losslessStatus;
     private Button losslessRemoveButton;
     private Ui.Row frameGenerationButton;
+    private Ui.Row frameGenerationModeButton;
+    private Ui.Row frameGenerationFlowButton;
     private Ui.Row frameRateButton;
     private Ui.Row resolutionButton;
     private Ui.Row queuedFramesButton;
@@ -200,6 +204,19 @@ public class LauncherActivity extends Activity {
                 v -> pickFile(REQUEST_PICK_LOSSLESS));
         frameGenerationButton = Ui.row(this, column, "Frame generation",
                 v -> cycle(GameSettings.FRAME_GENERATION, FRAME_GENERATION_MODES));
+        frameGenerationModeButton = Ui.row(this, column, "Frame generation mode", v -> {
+            try {
+                GameSettings.setFlag(this, GameSettings.FRAME_GENERATION_PERFORMANCE,
+                        !GameSettings.getFlag(this, GameSettings.FRAME_GENERATION_PERFORMANCE,
+                                true));
+                message = "";
+            } catch (IOException e) {
+                message = e.getMessage() != null ? e.getMessage() : e.toString();
+            }
+            refresh();
+        });
+        frameGenerationFlowButton = Ui.row(this, column, "Flow scale",
+                v -> cycle(GameSettings.FRAME_GENERATION_FLOW, FRAME_GENERATION_FLOWS));
         losslessRemoveButton = Ui.button(this, column, "Remove Lossless.dll", false, v -> {
             FrameGeneration.remove(this);
             message = "";
@@ -311,6 +328,7 @@ public class LauncherActivity extends Activity {
         for (View row : new View[] {frameRateButton, resolutionButton, upscalerButton,
                 queuedFramesButton, readbackButton, fpsButton, hintsButton, touchButton,
                 touchVibrationButton, audioDriverButton, frameGenerationButton,
+                frameGenerationModeButton, frameGenerationFlowButton,
                 audioBufferButton, turnipButton, audioDumpButton, profileButton}) {
             row.setEnabled(!installing);
         }
@@ -329,6 +347,17 @@ public class LauncherActivity extends Activity {
                 generated > 0 ? "The display is asked for " + (gameFps * (generated + 1))
                         + " Hz" : null);
         frameGenerationButton.setVisibility(lossless ? View.VISIBLE : View.GONE);
+        boolean performance =
+                GameSettings.getFlag(this, GameSettings.FRAME_GENERATION_PERFORMANCE, true);
+        frameGenerationModeButton.set(performance ? "Performance" : "Quality",
+                performance ? "Lighter; more artifacts" : "Fewer artifacts; more GPU work");
+        int flow = GameSettings.get(this, GameSettings.FRAME_GENERATION_FLOW, 70);
+        frameGenerationFlowButton.set(flow + "%",
+                "Higher follows fast and blurred motion better; more GPU work");
+        boolean frameGenerationOn = lossless
+                && GameSettings.get(this, GameSettings.FRAME_GENERATION, 0) > 0;
+        frameGenerationModeButton.setVisibility(frameGenerationOn ? View.VISIBLE : View.GONE);
+        frameGenerationFlowButton.setVisibility(frameGenerationOn ? View.VISIBLE : View.GONE);
         losslessRemoveButton.setVisibility(lossless && !installing ? View.VISIBLE : View.GONE);
         driverButton.setVisibility(!installing ? View.VISIBLE : View.GONE);
         systemDriverButton.setVisibility(!installing && driver != null ? View.VISIBLE : View.GONE);
