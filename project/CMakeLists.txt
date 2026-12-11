@@ -40,7 +40,9 @@ set(FNC_PGO "" CACHE STRING "Profile-guided optimization: empty, generate or use
 set(FNC_PGO_PROFILE "" CACHE FILEPATH "Merged .profdata file for FNC_PGO=use")
 set(FNC_PGO_OPTIONS "")
 if(FNC_PGO STREQUAL "generate")
-    set(FNC_PGO_OPTIONS -fprofile-generate)
+    # No value profiling: its data was missing from the merged-and-reset
+    # recordings, and llvm-profdata then refuses the file as truncated.
+    set(FNC_PGO_OPTIONS -fprofile-generate -mllvm -disable-vp=true)
 elseif(FNC_PGO STREQUAL "use")
     if(NOT EXISTS "${FNC_PGO_PROFILE}")
         message(FATAL_ERROR "FNC_PGO=use needs FNC_PGO_PROFILE, a merged .profdata file")
