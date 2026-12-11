@@ -62,6 +62,10 @@ if git -C "$SDK_SRC" apply --check "$ROOT/patches/rexglue-sdk-android-idle-waits
     step "Applying patches/rexglue-sdk-android-idle-waits.patch"
     git -C "$SDK_SRC" apply "$ROOT/patches/rexglue-sdk-android-idle-waits.patch"
 fi
+if git -C "$SDK_SRC" apply --check "$ROOT/patches/rexglue-sdk-early-submission.patch" 2>/dev/null; then
+    step "Applying patches/rexglue-sdk-early-submission.patch"
+    git -C "$SDK_SRC" apply "$ROOT/patches/rexglue-sdk-early-submission.patch"
+fi
 
 if [ ! -f "$ADRENOTOOLS/CMakeLists.txt" ]; then
     step "Fetching libadrenotools"

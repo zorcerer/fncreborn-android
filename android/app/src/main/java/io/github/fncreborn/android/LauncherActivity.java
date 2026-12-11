@@ -42,6 +42,8 @@ public class LauncherActivity extends Activity {
     // How many frames the game may prepare ahead of the GPU. The first entry is
     // what the game uses when the setting is absent.
     private static final int[] QUEUED_FRAMES = {2, 1, 3};
+    // GPU submission: 0 = normal; otherwise also every this many draws.
+    private static final int[] SUBMIT_EVERY_DRAWS = {0, 128};
     // Seconds of game audio to save as audio_dump.wav, for reports of bad sound.
     private static final int[] AUDIO_DUMP_SECONDS = {0, 30};
     // Audio device buffer in sample frames at 48 kHz; the first is the default.
@@ -85,6 +87,7 @@ public class LauncherActivity extends Activity {
     private Ui.Row frameRateButton;
     private Ui.Row resolutionButton;
     private Ui.Row queuedFramesButton;
+    private Ui.Row submissionButton;
     private Ui.Row upscalerButton;
     private Ui.Row readbackButton;
     private Ui.Row profileButton;
@@ -139,6 +142,8 @@ public class LauncherActivity extends Activity {
         upscalerButton = Ui.row(this, column, "Upscaling", v -> cycleUpscaler());
         queuedFramesButton = Ui.row(this, column, "Frames queued for the GPU",
                 v -> cycle(GameSettings.FRAMES_IN_FLIGHT, QUEUED_FRAMES));
+        submissionButton = Ui.row(this, column, "GPU submission",
+                v -> cycle(GameSettings.SUBMIT_EVERY_DRAWS, SUBMIT_EVERY_DRAWS));
         readbackButton = Ui.row(this, column, "Texture readback", v -> cycleReadback());
         fpsButton = Ui.row(this, column, "Frame rate counter", v -> {
             GameActivity.setFpsCounter(this, (GameActivity.fpsCounter(this) + 1) % 3);
@@ -320,6 +325,12 @@ public class LauncherActivity extends Activity {
         queuedFramesButton.set(String.valueOf(queued), queued <= 1 ? "Least input lag"
                 : queued == 2 ? "Default" : "Smoothest, most input lag");
         readbackButton.set(READBACK_LABELS[readback()], READBACK_NOTES[readback()]);
+        boolean earlySubmission = GameSettings.get(this, GameSettings.SUBMIT_EVERY_DRAWS, 0) > 0;
+        submissionButton.set(earlySubmission ? "Early (experimental)" : "Normal",
+                earlySubmission
+                        ? "Starts GPU work sooner. Can be faster or slower depending on the "
+                                + "phone, and might break graphics; switch back if it does"
+                        : null);
         int fpsCounter = GameActivity.fpsCounter(this);
         fpsButton.set(fpsCounter == GameActivity.FPS_STATS ? "With CPU, GPU and temperatures"
                 : fpsCounter == GameActivity.FPS_ONLY ? "On" : "Off",
@@ -347,8 +358,8 @@ public class LauncherActivity extends Activity {
         profileButton.set(GameSettings.getFlag(this, GameSettings.PROFILE, false) ? "On" : "Off",
                 "Writes timings to FNCReborn.log");
         for (View row : new View[] {frameRateButton, resolutionButton, upscalerButton,
-                queuedFramesButton, readbackButton, fpsButton, hintsButton, touchButton,
-                touchVibrationButton, audioDriverButton, frameGenerationButton,
+                queuedFramesButton, submissionButton, readbackButton, fpsButton, hintsButton,
+                touchButton, touchVibrationButton, audioDriverButton, frameGenerationButton,
                 frameGenerationModeButton, frameGenerationFlowButton,
                 audioBufferButton, turnipButton, audioDumpButton, profileButton}) {
             row.setEnabled(!installing);
