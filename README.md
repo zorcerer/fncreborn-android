@@ -171,7 +171,7 @@ Whompay's sources it adds:
 | `patches/rexglue-sdk-fsr1.patch` | FSR 1 and CAS upscaling |
 | `patches/rexglue-sdk-utility-drives.patch` | Mounts the `cache:` and `scratch:` drives the game needs for instant replays |
 | `patches/rexglue-sdk-optional-vertex-stores.patch` | Runs on GPUs without `vertexPipelineStoresAndAtomics` (the stock Mali drivers) |
-| `patches/rexglue-sdk-android-event-wait.patch` | Lets the main thread sleep between events instead of spinning |
+| `patches/rexglue-sdk-android-idle-waits.patch` | Lets the main and GPU threads sleep while idle instead of spinning |
 | `project/src/fnc_android_jni.cpp` | What the app reads from the game, such as the frame rate |
 | `project/src/fnc_perf_log.cpp`, `fnc_profiler_posix.cpp` | Performance log and profiler for Linux and Android |
 | `scripts/*.sh` | The Linux and Android build scripts |
