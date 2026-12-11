@@ -43,17 +43,27 @@ public class GameActivity extends SDLActivity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private PerformanceHints performanceHints;
     private TextView fpsView;
+    private DeviceStats deviceStats;
     private long fpsLastCount = -1;
     private long fpsLastTime;
     private TouchControls touchControls;
 
-    static boolean showFps(Context context) {
-        return context.getSharedPreferences("ui", Context.MODE_PRIVATE).getBoolean("show_fps", false);
+    // Frame rate counter: off, the frame rate, or the frame rate with CPU and
+    // GPU load and temperatures.
+    static final int FPS_OFF = 0;
+    static final int FPS_ONLY = 1;
+    static final int FPS_STATS = 2;
+
+    static int fpsCounter(Context context) {
+        android.content.SharedPreferences prefs =
+                context.getSharedPreferences("ui", Context.MODE_PRIVATE);
+        // Earlier versions only had an on/off switch.
+        return prefs.getInt("fps_counter", prefs.getBoolean("show_fps", false) ? FPS_ONLY : FPS_OFF);
     }
 
-    static void setShowFps(Context context, boolean show) {
+    static void setFpsCounter(Context context, int mode) {
         context.getSharedPreferences("ui", Context.MODE_PRIVATE).edit()
-                .putBoolean("show_fps", show).apply();
+                .putInt("fps_counter", mode).apply();
     }
 
     /** SDL's Android audio driver: "" for SDL's choice (AAudio) or "openslES". */
@@ -150,7 +160,10 @@ public class GameActivity extends SDLActivity {
         if (touch.equals(TOUCH_ON) || (touch.equals(TOUCH_AUTO) && !controllerConnected())) {
             addTouchControls();
         }
-        if (showFps(this)) {
+        if (fpsCounter(this) != FPS_OFF) {
+            if (fpsCounter(this) == FPS_STATS) {
+                deviceStats = new DeviceStats(this);
+            }
             addFpsView();
         }
     }
@@ -223,7 +236,8 @@ public class GameActivity extends SDLActivity {
         fpsView = new TextView(this);
         fpsView.setTextColor(Color.WHITE);
         fpsView.setShadowLayer(4, 1, 1, Color.BLACK);
-        fpsView.setTextSize(18);
+        // Smaller with the extra lines of stats.
+        fpsView.setTextSize(deviceStats != null ? 14 : 18);
         int pad = (int) (8 * getResources().getDisplayMetrics().density);
         fpsView.setPadding(pad, pad / 2, pad, pad / 2);
         addContentView(fpsView, new FrameLayout.LayoutParams(
@@ -245,8 +259,10 @@ public class GameActivity extends SDLActivity {
         }
         long now = SystemClock.elapsedRealtime();
         if (count >= 0 && fpsLastCount >= 0 && now > fpsLastTime) {
-            fpsView.setText(String.valueOf(Math.round((count - fpsLastCount) * 1000.0
-                    / (now - fpsLastTime))));
+            String fps = String.valueOf(Math.round((count - fpsLastCount) * 1000.0
+                    / (now - fpsLastTime)));
+            String stats = deviceStats != null ? deviceStats.text() : "";
+            fpsView.setText(stats.isEmpty() ? fps : fps + " fps\n" + stats);
         }
         fpsLastCount = count;
         fpsLastTime = now;

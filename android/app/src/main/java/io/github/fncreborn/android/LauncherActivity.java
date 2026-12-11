@@ -33,8 +33,6 @@ public class LauncherActivity extends Activity {
     // The values the game accepts (see FNCReborn.toml).
     private static final int[] FRAME_RATES = {30, 40, 50, 60, 120};
     private static final int[] SCALES = {1, 2};
-    // Width, height; the original 1280 x 720 first.
-    private static final int[][] VIDEO_MODES = {{1280, 720}, {1920, 1080}, {854, 480}};
     // How many frames the game may prepare ahead of the GPU. The first entry is
     // what the game uses when the setting is absent.
     private static final int[] QUEUED_FRAMES = {2, 1, 3};
@@ -72,7 +70,6 @@ public class LauncherActivity extends Activity {
     private Button systemDriverButton;
     private Ui.Row frameRateButton;
     private Ui.Row resolutionButton;
-    private Ui.Row videoModeButton;
     private Ui.Row queuedFramesButton;
     private Ui.Row upscalerButton;
     private Ui.Row readbackButton;
@@ -125,13 +122,12 @@ public class LauncherActivity extends Activity {
                 v -> cycle(GameSettings.FRAME_RATE, FRAME_RATES));
         resolutionButton = Ui.row(this, column, "Rendering resolution",
                 v -> cycle(GameSettings.RESOLUTION_SCALE, SCALES));
-        videoModeButton = Ui.row(this, column, "Game resolution", v -> cycleVideoMode());
         upscalerButton = Ui.row(this, column, "Upscaling", v -> cycleUpscaler());
         queuedFramesButton = Ui.row(this, column, "Frames queued for the GPU",
                 v -> cycle(GameSettings.FRAMES_IN_FLIGHT, QUEUED_FRAMES));
         readbackButton = Ui.row(this, column, "Texture readback", v -> cycleReadback());
         fpsButton = Ui.row(this, column, "Frame rate counter", v -> {
-            GameActivity.setShowFps(this, !GameActivity.showFps(this));
+            GameActivity.setFpsCounter(this, (GameActivity.fpsCounter(this) + 1) % 3);
             refresh();
         });
         hintsButton = Ui.row(this, column, "Performance hints", v -> {
@@ -261,15 +257,15 @@ public class LauncherActivity extends Activity {
         int scale = GameSettings.get(this, GameSettings.RESOLUTION_SCALE, 1);
         resolutionButton.set((1280 * scale) + " x " + (720 * scale),
                 scale == 1 ? "The original" : null);
-        int[] mode = VIDEO_MODES[videoMode()];
-        videoModeButton.set(mode[0] + " x " + mode[1], mode[1] == 720 ? "The original"
-                : "Experimental: the screen mode the game is told it has");
         upscalerButton.set(UPSCALERS[upscaler()][1]);
         int queued = GameSettings.get(this, GameSettings.FRAMES_IN_FLIGHT, QUEUED_FRAMES[0]);
         queuedFramesButton.set(String.valueOf(queued), queued <= 1 ? "Least input lag"
                 : queued == 2 ? "Default" : "Smoothest, most input lag");
         readbackButton.set(READBACK_LABELS[readback()], READBACK_NOTES[readback()]);
-        fpsButton.set(GameActivity.showFps(this) ? "On" : "Off");
+        int fpsCounter = GameActivity.fpsCounter(this);
+        fpsButton.set(fpsCounter == GameActivity.FPS_STATS ? "With CPU, GPU and temperatures"
+                : fpsCounter == GameActivity.FPS_ONLY ? "On" : "Off",
+                fpsCounter == GameActivity.FPS_STATS ? "What the phone lets the app read" : null);
         touchVibrationButton.set(GameActivity.touchVibration(this) ? "On" : "Off",
                 "A short buzz when you press a touch button");
         hintsButton.set(PerformanceHints.enabled(this) ? "On" : "Off",
@@ -292,9 +288,9 @@ public class LauncherActivity extends Activity {
                 dump > 0 ? "Saved as audio_dump.wav in the FNCReborn folder" : null);
         profileButton.set(GameSettings.getFlag(this, GameSettings.PROFILE, false) ? "On" : "Off",
                 "Writes timings to FNCReborn.log");
-        for (View row : new View[] {frameRateButton, resolutionButton, videoModeButton,
-                upscalerButton, queuedFramesButton, readbackButton, fpsButton, hintsButton,
-                touchButton, touchVibrationButton, audioDriverButton,
+        for (View row : new View[] {frameRateButton, resolutionButton, upscalerButton,
+                queuedFramesButton, readbackButton, fpsButton, hintsButton, touchButton,
+                touchVibrationButton, audioDriverButton,
                 audioBufferButton, turnipButton, audioDumpButton, profileButton}) {
             row.setEnabled(!installing);
         }
@@ -380,34 +376,6 @@ public class LauncherActivity extends Activity {
         }
         try {
             GameSettings.set(this, key, next);
-            message = "";
-        } catch (IOException e) {
-            message = e.getMessage() != null ? e.getMessage() : e.toString();
-        }
-        refresh();
-    }
-
-    /** Index into VIDEO_MODES of the current setting; 1280 x 720 when it is not set. */
-    private int videoMode() {
-        int height = GameSettings.get(this, GameSettings.VIDEO_MODE_HEIGHT, 720);
-        for (int i = 0; i < VIDEO_MODES.length; i++) {
-            if (VIDEO_MODES[i][1] == height) {
-                return i;
-            }
-        }
-        return 0;
-    }
-
-    /**
-     * The screen mode the game is told it has (what VdQueryVideoMode reports),
-     * if the game renders at that size: less GPU work at 480p, a sharper
-     * picture at 1080p.
-     */
-    private void cycleVideoMode() {
-        int[] next = VIDEO_MODES[(videoMode() + 1) % VIDEO_MODES.length];
-        try {
-            GameSettings.set(this, GameSettings.VIDEO_MODE_WIDTH, next[0]);
-            GameSettings.set(this, GameSettings.VIDEO_MODE_HEIGHT, next[1]);
             message = "";
         } catch (IOException e) {
             message = e.getMessage() != null ? e.getMessage() : e.toString();
