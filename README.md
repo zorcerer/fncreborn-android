@@ -1,3 +1,8 @@
+> [!IMPORTANT]
+> This repository is **no longer maintained** and is being archived because of
+> time constraints. For an actively maintained fork with many fixes, use
+> [henroids/fisticuffs](https://github.com/henroids/fisticuffs).
+
 <p align="center"><img src="docs/icon.png" width="128" alt="FNC Reborn Android icon"></p>
 
 # FNC Reborn Android
